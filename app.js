@@ -8403,7 +8403,15 @@ function wireUi() {
   $('#btn-tasks').addEventListener('click', () => (tasks.open ? closeTasks() : leaveThen(openTasks)()));
   // The app switch's other half: StediNote (Google Keep). The extension brings its window forward;
   // on the web it opens Keep in a tab (Paul, 2026-12-02).
-  $('#btn-notes').addEventListener('click', leaveThen(() => (window.stediGoNotes ? window.stediGoNotes() : window.open('https://keep.google.com/', 'stedinote'))));
+  $('#btn-notes').addEventListener('click', leaveThen(() => {
+    if (window.stediGoNotes) { window.stediGoNotes(); return; }              // inside the StediSuite extension
+    if (document.documentElement.dataset.stediSuite) {                        // the website, with StediSuite installed:
+      sessionStorage.setItem('stediAway', '1');                               // StediNote in this same window, as in
+      location.href = 'https://keep.google.com/#stedi-from-mail';             // StediSuite (Paul, 2026-12-02)
+      return;
+    }
+    window.open('https://keep.google.com/', 'stedinote');
+  }));
   $('#settings form').addEventListener('submit', (e) => {
     if (e.submitter?.value !== 'save') return;
     const result = readSettingsForm();
