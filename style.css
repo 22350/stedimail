@@ -1435,3 +1435,11 @@ body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room,
 .bar .app-switch button:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }
 
 .task-finish .undo-mini { width: 17px; height: 17px; display: block; }
+/* Narrower windows (Paul, 2026-12-02: the search box was squeezed to a sliver at ~1230px): the search box
+   keeps at least 220px; the "Updated" time steps aside first. */
+@media (min-width: 641px) {
+  .bar .search-box { min-width: 220px; }
+}
+@media (min-width: 641px) and (max-width: 1450px) {
+  .bar .status { display: none; }
+}
