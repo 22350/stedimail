@@ -839,6 +839,40 @@ function loadThreadCache() {
     if (t?.id) state.threads.set(t.id, { ...t, labels: new Set(t.labels || []) });
   }
 }
+// Which Gmail label is which column (and the colour, snooze and nest labels), kept with the saved threads,
+// so the board drawn from the saved copy fills every column, not just the Inbox (Paul, 2026-12-02).
+function saveLabelCache() {
+  store.set('labelCache', { labelIds: state.labelIds, colorIds: state.colorIds, snoozeIds: [...(state.snoozeIds || [])],
+    snoozeLabels: state.snoozeLabels || [], nestLabels: [...(state.nestLabels || new Map())], nestFlagId: state.nestFlagId || null });
+}
+function loadLabelCache() {
+  const c = store.get('labelCache', null);
+  if (!c) return false;
+  Object.assign(state.labelIds, c.labelIds);
+  Object.assign(state.colorIds, c.colorIds);
+  state.snoozeIds = new Set(c.snoozeIds);
+  state.snoozeLabels = c.snoozeLabels;
+  state.nestLabels = new Map(c.nestLabels);
+  state.nestParents = new Map(c.nestLabels.map(([name, id]) => [id, name]));
+  state.nestFlagId = c.nestFlagId;
+  return true;
+}
+// Draw the board from the saved copy straight away, then bring it up to date from Gmail: coming back from
+// StediNote (or opening StediMail) shows your mail at once. Called before the sign-in is even checked;
+// a different account or a failed sign-in replaces it (Paul, 2026-12-02).
+let drewSaved = false;
+function drawSaved() {
+  if (drewSaved || !state.me) return;
+  loadThreadCache();
+  if (!state.threads.size || !loadLabelCache()) return;
+  drewSaved = true;
+  try {
+    applyColumnWidth(settings.colWidth);
+    show('board');
+    assign(columns());
+    render();
+  } catch { /* the fresh load draws it */ }
+}
 function saveThreadCache() {
   const keep = [...state.threads.values()].sort((a, b) => b.date - a.date).slice(0, THREAD_CACHE_MAX)
     .map((t) => ({ ...t, labels: [...t.labels] }));
@@ -1152,7 +1186,7 @@ function renderBulk() {
   const bar = $('#bulk');
   const n = state.selected.size;
   $('#board').classList.toggle('selecting', n > 0);
-  if (!n) { bar.hidden = true; return; }
+  if (!n) { bar.hidden = true; document.body.style.removeProperty('--bulk-room'); return; }
   const cols = columns();
   const all = state.selectAll;
   const info = el('span', { class: 'bulk-info' });
@@ -1174,17 +1208,17 @@ function renderBulk() {
     ...cols.map((c, i) => el('option', { value: String(i) }, c.name)),
   ]);
   move.addEventListener('change', () => { if (move.value !== '') runBulk('move', Number(move.value)); });
-  const color = el('button', {}, [icon('palette'), ' Color']);
-  color.classList.add('color-btn');
-  color.addEventListener('click', (e) => { e.stopPropagation(); openColorPicker(color, null, (c) => runBulk('color', c)); });
   const act = (label, action) => { const b = el('button', {}, label); b.addEventListener('click', () => runBulk(action)); return b; };
   const close = el('button', { class: 'icon-btn', title: 'Clear selection', 'aria-label': 'Clear selection' }, '✕');
   close.addEventListener('click', clearSelection);
   bar.replaceChildren(info, el('div', { class: 'bulk-actions' }, [
-    move, color, act('Archive', 'archive'), act('Spam', 'spam'), act(state.searchArgs?.folder?.label === 'TRASH' ? 'Delete forever' : 'Delete', 'trash'),
+    move, act('Archive', 'archive'), act(state.searchArgs?.folder?.label === 'TRASH' ? 'Delete forever' : 'Delete', 'trash'),
     act('Mark read', 'read'), act('Mark unread', 'unread'), close,
   ]));
   bar.hidden = false;
+  // Just under the top bar, with the columns moved down by its height so their buttons stay in view (Paul, 2026-12-02).
+  bar.style.top = Math.round($('header.bar').getBoundingClientRect().bottom + 8) + 'px';
+  document.body.style.setProperty('--bulk-room', Math.ceil(bar.getBoundingClientRect().height + 8) + 'px');
 }
 
 function checkbox(label, checked, onChange) {
@@ -1827,6 +1861,7 @@ async function loadBoard() {
     if (state.pickLabels) { const l = state.pickLabels; state.pickLabels = null; setTimeout(() => showLabelPicker(l), 0); }
     const cols = columns();
     await ensureLabels(cols);
+    saveLabelCache();
     await wakeDueSnoozes();
     await checkReturned();
     await spamUnsubBounces();
@@ -2713,6 +2748,17 @@ function xIcon() {
   return svg;
 }
 
+// The bar's Undo arrow, drawn, for the put-back button on finished tasks (Paul, 2026-12-02)
+function undoIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'undo-mini');
+  svg.innerHTML = '<path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+  return svg;
+}
+
 function iconButton(label, name, run, text) {
   const b = el('button', { class: 'icon-btn', title: label, 'aria-label': label, draggable: 'false' }, name ? icon(name) : text);
   b.addEventListener('click', (e) => { e.stopPropagation(); run(b); });
@@ -2842,7 +2888,7 @@ function show(view) {
   $('#main-row').hidden = view !== 'board';
   $('#signin').hidden = view !== 'signin';
   $('#setup').hidden = view !== 'setup';
-  for (const id of ['btn-undo', 'btn-downloads', 'btn-compose', 'btn-refresh', 'search-form', 'btn-menu', 'col-picker', 'btn-report', 'btn-tasks']) $('#' + id).hidden = view !== 'board';
+  for (const id of ['btn-undo', 'btn-downloads', 'btn-compose', 'btn-refresh', 'search-form', 'btn-menu', 'col-picker', 'btn-report', 'btn-tasks', 'btn-notes']) $('#' + id).hidden = view !== 'board';
   $('#sidebar').hidden = !state.sidebarOpen;
   if (view === 'board') renderSidebar();
 }
@@ -3361,6 +3407,8 @@ document.addEventListener('dragover', (e) => { dragScroll.x = e.clientX; dragScr
 const stopDragScroll = () => { dragScroll.on = false; cancelAnimationFrame(dragScroll.frame); dragScroll.frame = 0; };
 document.addEventListener('dragend', stopDragScroll, true);
 document.addEventListener('drop', stopDragScroll, true);
+// A file dropped anywhere else would make the browser open it in place of StediMail, losing an unsent message.
+for (const t of ['dragover', 'drop']) document.addEventListener(t, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
 function renderCard(t, colIdx) {
   const color = colorOf(t);
@@ -3830,7 +3878,9 @@ function openDownloads(anchor) {
     name.addEventListener('click', () => openDownload(d));
     const open = el('button', { type: 'button', class: 'open-email', title: 'Open its email', 'aria-label': `Open the email with ${d.filename}` }, icon('mail'));
     open.addEventListener('click', leaveThen(() => openThread(d.threadId)));
-    menu.append(el('div', { class: 'row' }, [name, open]));
+    const folder = window.stediShowInFolder && el('button', { type: 'button', class: 'open-email', title: 'Show in its folder', 'aria-label': `Show ${d.filename} in its folder` }, icon('folder'));
+    folder?.addEventListener('click', () => window.stediShowInFolder(d.filename));
+    menu.append(el('div', { class: 'row' }, [name, folder, open].filter(Boolean)));
   }
   document.body.append(menu);
   placePopup(menu, anchor);
@@ -4144,6 +4194,51 @@ function richEditor(placeholder, changed) {
   };
   const picker = el('input', { type: 'file', multiple: '', hidden: '' });
   picker.addEventListener('change', () => { const picked = [...picker.files]; picker.value = ''; addFiles(picked); });
+  // Drag files from the desktop or a file manager onto the message to attach them, instead of going through
+  // Attach file (Paul, 2026-11-22). The whole reply box / compose window takes the drop and lights up while
+  // files are over it.
+  const takeDrops = (box) => {
+    const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
+    const off = () => box.classList.remove('file-over');
+    box.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      box.classList.add('file-over');
+    });
+    box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) off(); });
+    box.addEventListener('drop', (e) => {
+      // A file manager item it won't hand over as a file (anything in the Trash, say) comes as just its address,
+      // which the browser would type into the message (Paul, 2026-11-22). Web links still drop in as text.
+      if (!hasFiles(e)) {
+        const where = (e.dataTransfer?.getData('text/uri-list') || '').split(/\r?\n/).filter((u) => u && !u.startsWith('#'));
+        if (!where.length || !where.every((u) => !/^https?:/i.test(u))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        off();
+        toast(where.some((u) => /^trash:/i.test(u))
+          ? 'That file is in the Trash, and the file manager won\u2019t hand it over from there. Restore it first, then drag it from its folder.'
+          : 'Couldn\u2019t attach that: the file manager sent only its address, not the file. Try Attach file instead.');
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      off();
+      const dropped = [...e.dataTransfer.files];
+      if (dropped.length) addFiles(dropped);
+    });
+    // Pasting a picture or a copied file (Ctrl+V) attaches it too (Paul, 2026-11-22). Plain or formatted text
+    // pastes as before. Screenshots arrive all named "image.png", so they get a name with the time instead.
+    box.addEventListener('paste', (e) => {
+      const pasted = [...(e.clipboardData?.files || [])];
+      if (!pasted.length) return;
+      e.preventDefault();
+      const time = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
+      addFiles(pasted.map((f, i) => (!f.name || /^image\.\w+$/i.test(f.name)
+        ? new File([f], `Pasted picture ${time}${pasted.length > 1 ? `-${i + 1}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })
+        : f)));
+    });
+  };
 
   const fmt = (cmd, arg) => { editor.focus(); document.execCommand(cmd, false, arg); };
   const tool = (label, text, run, cls = '') => {
@@ -4197,7 +4292,7 @@ function richEditor(placeholder, changed) {
     sigBtn,
   ];
   return {
-    editor, chips, emojiPop, picker, files, formatTools,
+    editor, chips, emojiPop, picker, files, formatTools, takeDrops,
     isEmpty: () => !editor.innerText.trim() && !files.length && !links.length,
     content: () => {
       const ready = links.filter((l) => l.status === 'ready');
@@ -4326,6 +4421,8 @@ function dictationTools(editor) {
     rec.onend = () => {
       rec = null;
       showListening(false);   // the big button stays, ready to go again (Paul, 2026-11-08)
+      if (typed) center.hidden = true;
+      typed = false;
     };
     try {
       rec.start();
@@ -4338,7 +4435,14 @@ function dictationTools(editor) {
   }
   // It goes only when the person types (Paul, 2026-11-08): a click in the message or anywhere else leaves it,
   // and leaves it listening.
-  editor.addEventListener('input', () => { if (!byVoice) center.hidden = true; });
+  // Never while it's listening (Paul, 2026-11-22: a click in the message hid it mid-recording, leaving no
+  // big button to stop with): typing then hides it once listening ends. Only real typing, pasting or deleting
+  // counts, not other changes the browser makes to the message.
+  let typed = false;
+  editor.addEventListener('input', (e) => {
+    if (byVoice || !/^(insert(Text|Paragraph|LineBreak|FromPaste)|delete)/.test(e.inputType || '')) return;
+    if (rec) typed = true; else center.hidden = true;
+  });
   const dismiss = () => {};
   return { toolbar, center, dismiss };
 }
@@ -4484,6 +4588,7 @@ function renderReplyBox(last, threadId, draft = null) {
     el('div', { class: 'reply-frame' }, [rich.editor, dictation.center]), rich.chips, rich.emojiPop,
     el('div', { class: 'reply-tools' }, [sendArchive, sendBtn, el('span', { class: 'sep' }), ...rich.formatTools, dictation.toolbar]), rich.picker,
   ]);
+  rich.takeDrops(box);
   box.addEventListener('pointerdown', (e) => dictation.dismiss(e.target));
   return box;
 }
@@ -6033,6 +6138,7 @@ function openCompose(draft = null) {
     el('div', { class: 'reply-tools' }, [send, el('span', { class: 'sep' }), ...rich.formatTools, dictation.toolbar]), rich.picker,
   ]);
   // Filling in To (with its suggestions) and Subject comes first here, so those leave the big microphone in place.
+  rich.takeDrops(box);
   box.addEventListener('pointerdown', (e) => { if (!e.target.closest('input, .to-wrap')) dictation.dismiss(e.target); });
   reader.replaceChildren(readerHead(draft ? 'Draft' : 'New message'), box);
   reader.hidden = false;
@@ -6490,6 +6596,10 @@ function tasksSignIn() {
   }
   if (tasksAuth.token && Date.now() < tasksAuth.exp) return Promise.resolve(tasksAuth.token);
   if (tasksAuth.pending) return tasksAuth.pending;
+  // "Save to Google" sets ask: a quiet request can't show Google's window, so when Google wants a click
+  // (interaction_required) only a request that's allowed to show it can get through.
+  const ask = tasksAuth.ask;
+  tasksAuth.ask = false;
   tasksAuth.pending = new Promise((resolve, reject) => {
     google.accounts.oauth2.initTokenClient({
       client_id: settings.clientId,
@@ -6507,7 +6617,7 @@ function tasksSignIn() {
       },
       error_callback: (err) => reject(new Error(err.type === 'popup_closed'
         ? 'The Google window was closed' : 'Google Drive sign-in failed: ' + err.type)),
-    }).requestAccessToken({ login_hint: state.me, prompt: '' });
+    }).requestAccessToken(ask ? { login_hint: state.me } : { login_hint: state.me, prompt: '' });
   }).finally(() => { tasksAuth.pending = null; });
   return tasksAuth.pending;
 }
@@ -6577,7 +6687,7 @@ function tasksOffline(why) {
   const note = $('#tasks-note');
   note.replaceChildren(el('span', {}, `Tasks are saved on this computer only (${why}).`));
   const b = el('button', { type: 'button' }, 'Save to Google');
-  b.addEventListener('click', () => { tasksAuth.token = null; pullTasks(); });
+  b.addEventListener('click', () => { tasksAuth.token = null; tasksAuth.ask = true; pullTasks(); });
   note.append(b);
   note.hidden = false;
 }
@@ -6600,8 +6710,8 @@ function openTasks() {
   tasks.open = true;
   document.body.classList.add('tasks-on');
   $('#btn-tasks').setAttribute('aria-pressed', 'true');
-  $('#btn-tasks').title = 'Back to StediMail';
-  $('#btn-tasks').setAttribute('aria-label', 'Back to StediMail');
+  $('#btn-tasks').title = 'Go to StediMail';
+  $('#btn-tasks').setAttribute('aria-label', 'Go to StediMail');
   if (!$('#reader').hidden) closeReader();
   renderTasks();
   renderUndo();
@@ -6627,8 +6737,8 @@ function closeTasks() {
   tasks.open = false;
   document.body.classList.remove('tasks-on');
   $('#btn-tasks').setAttribute('aria-pressed', 'false');
-  $('#btn-tasks').title = 'Tasks';
-  $('#btn-tasks').setAttribute('aria-label', 'Tasks');
+  $('#btn-tasks').title = 'Go to StediTask';
+  $('#btn-tasks').setAttribute('aria-label', 'Go to StediTask');
   renderUndo();
   render();
 }
@@ -7017,12 +7127,12 @@ function projectTab(p, list, on) {
     title: p.general ? 'Tasks that belong to no mail column' : p.mail ? 'Also a StediMail column' : 'StediTask only', style: `--tab: ${projectColor(p.name, list)}` },
   [p.name, el('span', { class: 'count' }, String(open))]);
   tab.addEventListener('click', () => { store.set('taskProject', p.name); renderTasks(); });
-  if (!on || p.general) return [tab];
-  // The chosen project's ✕ sits inside its button, boxed like the column buttons (Paul, 2026-11-08).
+  if (p.general) return [tab];
+  // Every project's ✕ sits inside its button, boxed, all the same size (Paul, 2026-11-08; every tab 2026-12-02).
   tab.classList.replace('task-tab', 'tab-main');
   const remove = el('button', { type: 'button', class: 'add-task-btn tab-x', title: `Remove project “${p.name}”`, 'aria-label': `Remove project “${p.name}”` }, xIcon());
   remove.addEventListener('click', (e) => { e.stopPropagation(); removeTaskProject(p.name); });
-  return [el('div', { class: 'task-tab has-x', 'aria-pressed': 'true', style: `--tab: ${projectColor(p.name, list)}` }, [tab, remove])];
+  return [el('div', { class: 'task-tab has-x', 'aria-pressed': String(on), style: `--tab: ${projectColor(p.name, list)}` }, [tab, remove])];
 }
 
 // A project is going: its unfinished tasks move to General (they show under All projects), into a column
@@ -7402,7 +7512,7 @@ function dueText(due) {
 // ✓ sends a task to the last column (finished); in the last column, ↺ puts it back in the first.
 function renderTask(t, finished, tagColor = null) {
   const finish = el('button', { type: 'button', class: 'task-finish', title: finished ? 'Not finished: put it back' : 'Mark finished',
-    'aria-label': (finished ? 'Put back: ' : 'Mark finished: ') + t.title }, finished ? '↺' : '✓');
+    'aria-label': (finished ? 'Put back: ' : 'Mark finished: ') + t.title }, finished ? undoIcon() : '✓');
   finish.addEventListener('click', (e) => { e.stopPropagation(); finishTask(t.id, !finished); });
   const card = el('div', { class: 'card task task-card' + (finished ? ' finished' : '') + (t.collapsed ? ' collapsed' : ''), tabindex: '0', role: 'button',
     title: t.collapsed ? 'Double-click to unfold' : 'Double-click to fold to one line',
@@ -8291,6 +8401,9 @@ function wireUi() {
   $('#search').addEventListener('search', () => { if (!$('#search').value) clearSearch(); });
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-tasks').addEventListener('click', () => (tasks.open ? closeTasks() : leaveThen(openTasks)()));
+  // The app switch's other half: StediNote (Google Keep). The extension brings its window forward;
+  // on the web it opens Keep in a tab (Paul, 2026-12-02).
+  $('#btn-notes').addEventListener('click', leaveThen(() => (window.stediGoNotes ? window.stediGoNotes() : window.open('https://keep.google.com/', 'stedinote'))));
   $('#settings form').addEventListener('submit', (e) => {
     if (e.submitter?.value !== 'save') return;
     const result = readSettingsForm();
@@ -8406,7 +8519,7 @@ async function start() {
   setupReaderResize();
   setupCopyFloat();
   show('board');
-  loadThreadCache();
+  drawSaved();
   // The extension's first start (nothing remembered yet) is slow: say so until the board is in (Paul, 2026-11-16).
   const firstStart = location.protocol === 'chrome-extension:' && !state.threads.size
     ? el('div', { class: 'first-start', role: 'status' }, [
@@ -9228,6 +9341,7 @@ async function boot() {
   try { await waitForGis(); } catch (e) { toast(e.message); return; }
   applyBarColor(settings.barColor);
   initAuth();
+  drawSaved();   // the saved board at once, while the sign-in is checked (Paul, 2026-12-02)
   if (restoreToken()) start(); else show('signin');
 }
 

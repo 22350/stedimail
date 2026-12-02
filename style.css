@@ -525,6 +525,8 @@ body.reader-resizing, body.reader-resizing * { cursor: ew-resize !important; use
 .emoji-pop[hidden] { display: none; }
 .emoji-pop .tool { width: 36px; min-height: 36px; padding: 0; font-size: 1.15rem; background: transparent; border-color: transparent; }
 .compose .reply-editor { min-height: 280px; }
+/* Files dragged over a message being written: drop here to attach. */
+.reply.file-over, .compose.file-over { outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--drop); }
 
 /* Hover an address in an opened email: a light red Copy button appears just above the pointer. */
 .addr-item { cursor: default; border-radius: 3px; }
@@ -1362,3 +1364,74 @@ dialog.sig-designer .sig-textbar > .sig-align::before { content: ''; position: a
 .card .people-wrap .people { flex: 0 1 auto; }
 .card-star { flex: none; display: inline-flex; }
 .card-star svg { width: 16px; height: 16px; fill: #f4b400; }
+
+/* A 2px line in the page's dark grey under the top bar, drawn over what scrolls beneath it, so olive
+   column headers never run into the olive bar (Paul, 2026-12-02; same as StediNote). */
+.bar { position: relative; z-index: 20; box-shadow: 0 2px 0 var(--bg); }
+
+/* Sidebar items shaped like StediNote's (Paul, 2026-12-02): square with a slight radius, a small gap
+   from both sidebar edges, instead of a pill running into the left edge. */
+.nav-item { border-radius: 8px; margin-left: 4px; margin-right: 4px; }
+
+/* Menu button as StediNote's (Paul, 2026-12-02): 40 x 38 rounded square with a 20px three-line icon. */
+.bar .menu-btn { width: 40px; height: 38px; min-height: 0; padding: 0; box-sizing: border-box; border-radius: 8px;
+  display: inline-grid; place-items: center; font-size: 0; }
+.bar .menu-btn[hidden] { display: none; }
+.bar .menu-btn svg { width: 20px; height: 20px; }
+
+/* The search boxes' clear ✕ as StediNote's (Paul, 2026-12-02): a thin light ✕, brighter on pointing,
+   instead of the browser's blue one. */
+.bar input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-left: 6px; cursor: pointer;
+  background: center / 16px 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.5 6.5l11 11M17.5 6.5l-11 11' stroke='%23c3c7b2' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+}
+.bar input[type="search"]::-webkit-search-cancel-button:hover {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.5 6.5l11 11M17.5 6.5l-11 11' stroke='%23eef0e4' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+}
+
+/* Bottoms in line (Paul, 2026-12-02): every bar control ends where the logo's letters end. The logo
+   sat 3px high (letters ended at 78, controls at 81), and Compose / Feedback were 1px taller. */
+@media (min-width: 641px) {
+  .bar h1 .logo { transform: translateY(3px); }
+  .bar #btn-compose, .bar .report-btn { height: 38px; min-height: 0; box-sizing: border-box; padding-block: 0; }
+}
+
+/* Right end (Paul, 2026-12-02): Tasks (Mail/Tasks switch), then Undo (and Redo), then the gear, 20px apart from
+   it. Undo as bright as the gear, with the gear's hover, even when there is nothing to undo. */
+.bar #btn-tasks { margin-right: 0; }
+.bar #btn-settings { margin-left: 10px; }
+.bar #btn-undo:disabled { opacity: 1; cursor: pointer; }
+.bar #btn-undo:disabled:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }
+/* Refresh / Compose / Download (and Board / Timeline in Tasks) start 17px further right, level with
+   StediNote's Refresh / Take note (Paul, 2026-12-02). */
+@media (min-width: 641px) { .bar h1 { margin-right: calc(.895rem + 17px); } }
+
+/* A ✕ on every project tab, smaller than the 29px squares, all alike (Paul, 2026-12-02) */
+.task-tab.has-x { padding-right: .4rem; }
+.task-tab.has-x .tab-x { width: 22px; height: 22px; border-radius: 6px; }
+.task-tab.has-x .tab-x .x-icon { width: 13px; height: 13px; }
+
+/* App switch (Paul, 2026-12-02): one button in two halves, naming the two Stedi apps you are not in:
+   Tasks | Notes in mail, Mail | Notes in Tasks. No divider; each half lights on hover. */
+.bar .app-switch { display: inline-flex; flex: none; height: 38px; box-sizing: border-box; border-radius: 8px; overflow: hidden;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); }
+.bar .app-switch:hover { border-color: rgba(255,255,255,.45); }
+.bar .app-switch:not(:has(> button:not([hidden]))) { display: none; }
+.bar .app-switch button, .bar .app-switch #btn-tasks, .bar .app-switch #btn-tasks[aria-pressed="true"] { width: auto; height: 36px; min-height: 0; margin: 0;
+  padding: 0 14.4px; border: 0; border-radius: 0; background: transparent; color: var(--bar-text, #eef0e4); font-weight: 600; display: inline-grid; place-items: center; }
+.bar .app-switch button:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+.bar .app-switch button[hidden] { display: none; }
+.bar .app-switch #btn-tasks { font-size: 1rem; line-height: 1.4; }   /* same size as Notes */
+
+/* Room for the selection bar above the columns while it shows (Paul, 2026-12-02) */
+body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room, 0px)); }
+.bulk { z-index: 25; }
+/* App switch as two separate pills, Board / Timeline's shape, smaller (Paul, 2026-12-02) */
+.bar .app-switch { height: auto; gap: 8px; align-items: center; background: none; border: 0; border-radius: 0; overflow: visible; }
+.bar .app-switch:hover { border-color: transparent; }
+.bar .app-switch button, .bar .app-switch #btn-tasks, .bar .app-switch #btn-tasks[aria-pressed="true"] {
+  height: 32px; padding: 0 .85rem; border-radius: 999px; font-size: .9rem; font-weight: 600; line-height: 1;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); box-sizing: border-box; }
+.bar .app-switch button:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }
+
+.task-finish .undo-mini { width: 17px; height: 17px; display: block; }
