@@ -2864,7 +2864,43 @@ function undoLast() {
   if (last) runUndo(last); else toast('Nothing to undo.');
 }
 
+// The search box takes its own row only when the top row can't keep it at least 220px wide between the
+// buttons actually showing (Paul, 2026-12-03: use the space up before stacking a second row). The sides are
+// measured by their buttons, which are the same width in both layouts, so this doesn't flip back and forth.
+const BAR_SEARCH_MIN = 220;
+let barReserveW = 0;
+function barFit() {
+  const bar = $('.bar');
+  if (!bar) return;
+  if (innerWidth <= 640) { bar.classList.remove('bar-wrap'); return; }   // phones have their own two rows
+  const cs = getComputedStyle(bar);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const room = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  // The empty place kept for Undo send (so nothing moves when it appears) is given up before the search box
+  // moves down: its width is measured whether or not it is kept just now.
+  const reserve = $('#btn-send-undo');
+  let need = BAR_SEARCH_MIN + 2 * gap, held = 0;
+  for (const side of bar.querySelectorAll(':scope > .bar-side')) {
+    const sideGap = parseFloat(getComputedStyle(side).columnGap) || 0;
+    const kids = [...side.children].filter((k) => !k.classList.contains('spacer') && k.getBoundingClientRect().width > 0);
+    for (const k of kids) {
+      const ks = getComputedStyle(k);
+      const w = k.getBoundingClientRect().width + (parseFloat(ks.marginLeft) || 0) + (parseFloat(ks.marginRight) || 0);
+      need += w;
+      if (k === reserve) barReserveW = w + sideGap;   // one fixed size, shown or not
+      if (k === reserve && !k.classList.contains('live')) held = w + sideGap;
+    }
+    if (kids.length) need += sideGap * (kids.length - 1);
+  }
+  if (reserve && !reserve.classList.contains('live') && !held) { held = barReserveW; need += held; }   // given up already: what it would take
+  const tight = need > room;
+  const wrap = need - held > room;
+  if (bar.classList.contains('bar-tight') !== tight) bar.classList.toggle('bar-tight', tight);
+  if (bar.classList.contains('bar-wrap') !== wrap) bar.classList.toggle('bar-wrap', wrap);
+}
+
 function barMeasure() {   // see the --bar-bottom note where it's watched
+  barFit();
   document.body.style.setProperty('--bar-h', $('.bar').offsetHeight + 'px');
   document.body.style.setProperty('--bar-bottom', Math.round($('.bar').getBoundingClientRect().bottom) + 'px');
 }
@@ -8395,6 +8431,10 @@ function wireUi() {
   // phones: folders open below the bar. --bar-bottom: where the bar ends on the page (below StediSuite's account
   // line too), so an open email starts under the bar instead of sliding beneath it (Paul, 2026-12-02).
   new ResizeObserver(barMeasure).observe($('.bar'));
+  // Buttons coming and going (Tasks view, Install, Feedback, ...) change the room without resizing the bar.
+  new MutationObserver(() => barMeasure()).observe($('.bar'), { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  new MutationObserver(() => barMeasure()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('resize', barMeasure);
   document.addEventListener('mousemove', (e) => { state.pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
   $('#btn-signin').addEventListener('click', signIn);
   $('#banner-btn').addEventListener('click', signIn);
