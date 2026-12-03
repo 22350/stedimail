@@ -1454,3 +1454,7 @@ body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room,
 /* Privacy policy link under Sign in (Paul, 2026-12-02): Google's verification checks for it on the home page */
 #signin .privacy-link { margin-top: 1.5rem; color: var(--muted, #a4a896); font-size: .95rem; }
 #signin .privacy-link:hover { color: inherit; }
+
+/* The open email starts just below the top bar, since the bar now sits on top (Paul, 2026-12-02): its subject
+   was hidden under the bar and a sliver showed above it. */
+.reader, .reader-resize { top: var(--bar-bottom, 0); }

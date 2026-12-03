@@ -2864,6 +2864,11 @@ function undoLast() {
   if (last) runUndo(last); else toast('Nothing to undo.');
 }
 
+function barMeasure() {   // see the --bar-bottom note where it's watched
+  document.body.style.setProperty('--bar-h', $('.bar').offsetHeight + 'px');
+  document.body.style.setProperty('--bar-bottom', Math.round($('.bar').getBoundingClientRect().bottom) + 'px');
+}
+
 function toast(msg, action) {
   const box = $('#toast');
   box.replaceChildren(el('span', {}, msg));
@@ -4898,7 +4903,7 @@ async function openThread(id) {
   document.querySelectorAll('.card.open').forEach((c) => c.classList.remove('open'));
   document.querySelector(`.card[data-id="${id}"]`)?.classList.add('open');
   const reader = $('#reader');
-  reader.hidden = false;
+  reader.hidden = false; barMeasure();
   reader.replaceChildren(el('p', { class: 'hint' }, 'Loading…'));
   try {
     const thread = await api(`/threads/${id}?format=full`);
@@ -6141,7 +6146,7 @@ function openCompose(draft = null) {
   rich.takeDrops(box);
   box.addEventListener('pointerdown', (e) => { if (!e.target.closest('input, .to-wrap')) dictation.dismiss(e.target); });
   reader.replaceChildren(readerHead(draft ? 'Draft' : 'New message'), box);
-  reader.hidden = false;
+  reader.hidden = false; barMeasure();
   attachContactSuggest(to);
   state.replyDraft = me;
   (draft && to.value ? rich.editor : to).focus();
@@ -8387,7 +8392,9 @@ function setupSearchSuggest() {
 function wireUi() {
   setupSearchSuggest();
   $('#col-picker').addEventListener('click', (e) => { e.stopPropagation(); openColumnPicker(); });
-  new ResizeObserver(() => document.body.style.setProperty('--bar-h', $('.bar').offsetHeight + 'px')).observe($('.bar'));   // phones: folders open below the bar
+  // phones: folders open below the bar. --bar-bottom: where the bar ends on the page (below StediSuite's account
+  // line too), so an open email starts under the bar instead of sliding beneath it (Paul, 2026-12-02).
+  new ResizeObserver(barMeasure).observe($('.bar'));
   document.addEventListener('mousemove', (e) => { state.pointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
   $('#btn-signin').addEventListener('click', signIn);
   $('#banner-btn').addEventListener('click', signIn);
