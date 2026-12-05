@@ -9,7 +9,7 @@ const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 // emailed) for address suggestions in To. A scope change makes everyone sign in once more.
 // Gmail's read/change/send permission, not full access (Paul, 2026-11-16): easier for Google to approve. Only
 // erasing mail for good (Delete forever) needs full access, asked the first time.
-const SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly';
+const SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/contacts.other.readonly https://www.googleapis.com/auth/drive.appdata';   // drive.appdata: the setup backup and tasks (Paul, 2026-12-05)
 const FULL_MAIL_SCOPE = 'https://mail.google.com/';
 const eraseAuth = { token: null, exp: 0, pending: null };
 // A Gmail call that erases mail for good, with the full-access permission (asks Google for it if needed).
@@ -56,6 +56,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the same browser starts fresh and nothing of the first person's reaches their Gmail. Only these two are
 // for the browser as a whole: 'email' is whoever signed in last.
 const BROWSER_KEYS = new Set(['clientId', 'email']);
+const SETUP_KEYS = new Set(['allTaskSorts', 'barColor', 'cleanupNever', 'collapsedCols', 'columnLabels', 'columns',
+  'colWidth', 'ganttDayW', 'gtasksAsked', 'gtasksLink', 'hiddenFolders', 'inboxName', 'labelsMore', 'navMore',
+  'nestCollapsed', 'newMailCols', 'newMailNests', 'readerWidth', 'readerWidthBefore', 'recentSearches', 'sidebar',
+  'sigDesign', 'sigLocalFonts', 'sigShade', 'sortRanges', 'sorts', 'stediTaskLink', 'taskProject', 'taskView',
+  'undoSend', 'unsubscribed']);
+const SETUP_SAVE_MS = 10 * 1000;
+const setupSync = { timer: null, restoring: false };
 const store = {
   account: '',
   key(key) { return BROWSER_KEYS.has(key) || !this.account ? key : `${this.account}|${key}`; },
@@ -63,7 +70,10 @@ const store = {
     try { const v = localStorage.getItem(this.key(key)); return v == null ? fallback : JSON.parse(v); }
     catch { return fallback; }
   },
-  set(key, value) { try { localStorage.setItem(this.key(key), JSON.stringify(value)); } catch {} },
+  set(key, value) {
+    try { localStorage.setItem(this.key(key), JSON.stringify(value)); } catch {}
+    if (SETUP_KEYS.has(key)) setupChanged();
+  },
 };
 
 // Settings saved before they were per account belong to the account that signed in first ('email').
@@ -8526,6 +8536,7 @@ function wireUi() {
     store.set('undoSend', Number($('#set-undosend').value));
     // Background: one choice for this browser, whoever is signed in (theme.js reads it before the page draws).
     try { localStorage.setItem('stedimail-theme', $('#set-theme').value); } catch {}
+    setupChanged();
     document.documentElement.classList.toggle('light', $('#set-theme').value === 'light');
     store.set('stediTaskLink', $('#set-steditask').checked);
     const gWas = gtasksOn();
@@ -8591,6 +8602,99 @@ function wireUi() {
   linkStediTask();
 }
 
+// ---------- setup backup ----------
+
+// The person's setup is copied to the same hidden StediMail area of their Google Drive as their tasks, so
+// uninstalling and reinstalling (or a new computer) brings it back (Paul, 2026-12-05). Only choices are
+// copied, not caches or emails. It never asks Google by itself: it goes up and comes back only when the
+// sign-in already includes that Drive area (it does once StediTask has been connected to Google).
+const SETUP_FILE = 'stedisuite-setup.json';
+const extStorage = () => (location.protocol === 'chrome-extension:' && globalThis.chrome?.storage) || null;
+
+// Picture names in Notes live in the extension's own storage ('img:…' and the waiting list).
+async function notesSetup() {
+  const st = extStorage();
+  if (!st) return null;
+  const pick = (all) => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k.startsWith('img:') || k === 'awaiting'));
+  return { sync: pick(await st.sync.get(null).catch(() => ({}))), local: pick(await st.local.get(null).catch(() => ({}))) };
+}
+
+function setupChanged() {
+  if (setupSync.restoring || !store.account || !store.get('setupChecked', false)) return;
+  clearTimeout(setupSync.timer);
+  setupSync.timer = setTimeout(() => pushSetup().catch(() => {}), SETUP_SAVE_MS);
+}
+
+// Picture names changed in Notes (the Keep tab) are sent up too, while StediMail is open.
+extStorage()?.onChanged.addListener((ch) => { if (Object.keys(ch).some((k) => k.startsWith('img:'))) setupChanged(); });
+
+async function setupFileId() {
+  const id = store.get('setupFileId', null);
+  if (id) return id;
+  const q = encodeURIComponent(`name='${SETUP_FILE}'`);
+  const { files = [] } = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)`)).json();
+  if (files[0]) store.set('setupFileId', files[0].id);
+  return files[0]?.id || null;
+}
+
+async function pushSetup() {
+  clearTimeout(setupSync.timer);
+  if (!tasksTokenReady() || !store.get('setupChecked', false)) return;
+  const saved = {};
+  for (const k of SETUP_KEYS) {
+    const v = localStorage.getItem(store.key(k));
+    if (v != null) saved[k] = JSON.parse(v);
+  }
+  const body = JSON.stringify({ version: 1, savedAt: new Date().toISOString(), settings: saved,
+    theme: localStorage.getItem('stedimail-theme'), notes: await notesSetup() });
+  let id = await setupFileId();
+  if (id) {
+    const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,
+      { method: 'PATCH', headers: { Authorization: 'Bearer ' + await tasksSignIn(), 'Content-Type': 'application/json' }, body });
+    if (res.status === 404) { store.set('setupFileId', null); id = null; }
+    else if (!res.ok) throw await driveError(res);
+  }
+  if (!id) {
+    const form = new FormData();
+    form.append('meta', new Blob([JSON.stringify({ name: SETUP_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
+    form.append('file', new Blob([body], { type: 'application/json' }));
+    id = (await (await tasksFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+      { method: 'POST', body: form })).json()).id;
+    store.set('setupFileId', id);
+  }
+}
+
+// At sign-in. A browser that already has this person's setup only sends it up. One with nothing yet (a
+// new install or computer) first looks for a saved setup and puts it back; until that check has been
+// made, nothing is sent, so an empty new install can't overwrite the saved setup.
+// Returns true when a setup was put back (the page then reloads to use it).
+async function checkSetup() {
+  if (store.get('setupChecked', false)) { pushSetup().catch(() => {}); return false; }
+  // Set up before this backup existed: what's here is the setup.
+  if (!store.get('setupFresh', false) && store.get('columns', null) != null) {
+    store.set('setupChecked', true); pushSetup().catch(() => {}); return false;
+  }
+  store.set('setupFresh', true);                   // stays new until the check below has been made
+  if (!tasksTokenReady()) return false;            // try again at the next sign-in
+  try {
+    const id = await setupFileId();
+    if (!id) { store.set('setupChecked', true); return false; }
+    const saved = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+    setupSync.restoring = true;
+    for (const [k, v] of Object.entries(saved.settings || {})) if (SETUP_KEYS.has(k)) store.set(k, v);
+    if (saved.theme) try { localStorage.setItem('stedimail-theme', saved.theme); } catch {}
+    const st = extStorage();
+    if (st && saved.notes) {
+      await st.sync.set(saved.notes.sync || {}).catch(() => st.local.set(saved.notes.sync || {}));
+      await st.local.set(saved.notes.local || {}).catch(() => {});
+    }
+    setupSync.restoring = false;
+    store.set('setupChecked', true);
+    sessionStorage.setItem('setupRestored', '1');
+    return true;
+  } catch { setupSync.restoring = false; return false; }
+}
+
 async function start() {
   // Who actually signed in? A different account than the settings just loaded: load theirs instead, before
   // anything can touch their Gmail. (The sign-in is kept for this tab, so the reload doesn't ask again.)
@@ -8608,6 +8712,11 @@ async function start() {
     settings.columns = [];
     settings.columnLabels = {};
     settings.columnsSaved = false;
+  }
+  if (await checkSetup()) { location.reload(); return; }
+  if (sessionStorage.getItem('setupRestored')) {
+    sessionStorage.removeItem('setupRestored');
+    setTimeout(() => toast('Your StediMail setup was brought back from your Google account.'), 1500);
   }
   document.title = `StediMail - ${email}`;   // installed windows show this in their title bar
   applyColumnWidth(settings.colWidth);
