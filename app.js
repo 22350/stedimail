@@ -1486,13 +1486,34 @@ function openLabelMenu(anchor, l) {
     { label: 'Hide', checked: msgs === 'hide', run: () => patchLabel(l, { messageListVisibility: 'hide' }) },
     { sep: true },
     ...(columnOfLabel(l) ? [
-      { label: `This label is the “${columnOfLabel(l)}” column: rename or remove it there`, run: () => {} },
+      { label: `Rename “${columnOfLabel(l)}” column…`, run: () => renameBoardColumn(columnOfLabel(l), l) },
+      { label: `Remove “${columnOfLabel(l)}” column`, run: () => removeColumn(settings.columns.indexOf(columnOfLabel(l)) + 1) },
     ] : [
       { label: 'Edit', run: () => renameUserLabel(l) },
       { label: 'Remove label', run: () => removeUserLabel(l) },
     ]),
     { label: 'Add sublabel', run: () => createLabel(l.name + '/') },
   ]);
+}
+
+// Rename a board column from its label's menu: same path as Settings, so the Gmail label
+// and the StediTask project follow the new name.
+async function renameBoardColumn(name, l) {
+  let to = prompt('Rename column', name)?.trim();
+  if (!to || to === name) return;
+  if (!isOwnLabel(name)) to = to.replace(/\//g, '-');
+  const others = [settings.inboxName, ...settings.columns.filter((n) => n !== name)].map((n) => n.toLowerCase());
+  if (others.includes(to.toLowerCase())) { toast(`There's already a “${to}” column.`); return; }
+  const wasShowing = state.folder === l.name;
+  await applySettings({
+    inboxName: settings.inboxName,
+    cols: settings.columns.map((n) => ({ name: n === name ? to : n, orig: n })),
+    clientId: settings.clientId,
+  });
+  if (!settings.columns.includes(to)) return;          // the rename failed (applySettings said so)
+  const newLabel = labelNameOf(to);
+  storeUserLabel({ ...l, name: newLabel });
+  if (wasShowing) state.folder = newLabel;
 }
 
 function columnOfLabel(l) {
@@ -4268,11 +4289,19 @@ function richEditor(placeholder, changed) {
       const dropped = [...e.dataTransfer.files];
       if (dropped.length) addFiles(dropped);
     });
-    // Pasting a picture or a copied file (Ctrl+V) attaches it too (Paul, 2026-11-22). Plain or formatted text
-    // pastes as before. Screenshots arrive all named "image.png", so they get a name with the time instead.
+    // Pasting a picture or a copied file (Ctrl+V) attaches it too (Paul, 2026-11-22). Text pastes as plain
+    // text (Paul, 2026-12-05: pasted links kept their page's colours and couldn't be seen).
+    // Screenshots arrive all named "image.png", so they get a name with the time instead.
     box.addEventListener('paste', (e) => {
       const pasted = [...(e.clipboardData?.files || [])];
-      if (!pasted.length) return;
+      if (!pasted.length) {
+        const text = e.clipboardData?.getData('text/plain');
+        if (text && editor.contains(e.target) && e.clipboardData.types.includes('text/html')) {
+          e.preventDefault();
+          document.execCommand('insertText', false, text);
+        }
+        return;
+      }
       e.preventDefault();
       const time = new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
       addFiles(pasted.map((f, i) => (!f.name || /^image\.\w+$/i.test(f.name)
@@ -6095,25 +6124,38 @@ function openCompose(draft = null) {
   let draftId = draft?.id || null, dirty = false;
   const changed = () => { dirty = true; };
   const to = el('input', { placeholder: 'To', autocomplete: 'off' });
+  const cc = el('input', { placeholder: 'Cc', autocomplete: 'off' });
+  const bcc = el('input', { placeholder: 'Bcc', autocomplete: 'off' });
   const subject = el('input', { placeholder: 'Subject' });
-  for (const f of [to, subject]) f.addEventListener('input', changed);
-  const toBox = el('div', {}, to);                     // attachContactSuggest wraps the field in place
+  for (const f of [to, cc, bcc, subject]) f.addEventListener('input', changed);
+  // Cc and Bcc open from their words beside To, as in the reply box (Paul, 2026-12-05)
+  const toBox = el('div', { class: 'compose-to-field' }, to);   // attachContactSuggest wraps the field in place
+  const ccBox = el('div', { hidden: '' }, cc), bccBox = el('div', { hidden: '' }, bcc);
+  const showCc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Cc'), showBcc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Bcc');
+  const openRow = (b, btn) => { b.hidden = false; btn.hidden = true; b.querySelector('input').focus(); };
+  showCc.addEventListener('click', () => openRow(ccBox, showCc));
+  showBcc.addEventListener('click', () => openRow(bccBox, showBcc));
+  const toRow = el('div', { class: 'compose-to' }, [toBox, el('span', { class: 'reply-ccbcc-wrap' }, [showCc, showBcc])]);
   const rich = richEditor('Message', changed);
   if (draft) {
     to.value = header(draft.message, 'to');
+    cc.value = header(draft.message, 'cc');
+    bcc.value = header(draft.message, 'bcc');
     subject.value = header(draft.message, 'subject');
     rich.loadDraft(draft.message);
   }
-  const headers = () => ({ To: to.value.trim(), Subject: subject.value });
+  ccBox.hidden = !cc.value; showCc.hidden = !!cc.value;
+  bccBox.hidden = !bcc.value; showBcc.hidden = !!bcc.value;
+  const headers = () => ({ To: to.value.trim(), Cc: cc.value.trim(), Bcc: bcc.value.trim(), Subject: subject.value });
   const me = {
     threadId: null,
-    pending: () => !!draftId || (dirty && !!(to.value.trim() || subject.value.trim() || !rich.isEmpty())),
+    pending: () => !!draftId || (dirty && !!(to.value.trim() || cc.value.trim() || bcc.value.trim() || subject.value.trim() || !rich.isEmpty())),
     changed: () => dirty,
     hasDraft: () => !!draftId,
     async discard() { if (draftId) await api(`/drafts/${draftId}`, { method: 'DELETE' }); draftId = null; },
     async save() {
       if (!dirty) return;
-      if (!to.value.trim() && !subject.value.trim() && rich.isEmpty()) {   // emptied: drop the old draft
+      if (!to.value.trim() && !cc.value.trim() && !bcc.value.trim() && !subject.value.trim() && rich.isEmpty()) {   // emptied: drop the old draft
         if (draftId) await api(`/drafts/${draftId}`, { method: 'DELETE' });
         return;
       }
@@ -6126,12 +6168,12 @@ function openCompose(draft = null) {
   };
   const send = el('button', { type: 'button', class: 'primary' }, 'Send');
   send.addEventListener('click', async () => {
-    if (!to.value.trim()) { to.focus(); return; }
+    if (!to.value.trim() && !cc.value.trim() && !bcc.value.trim()) { to.focus(); return; }
     if (rich.notReady()) { toast(rich.notReady()); return; }
     send.disabled = true;
     if (draft || draftId) closeDraftsFolder();      // the draft is done: Drafts closes at Send, not after Undo's wait (Paul, 2026-11-19)
     const c = rich.content(), h = headers();                      // what was there when Send was clicked
-    const fields = [to, subject];
+    const fields = [to, cc, bcc, subject];
     const unlock = () => {
       rich.editor.contentEditable = 'true';
       fields.forEach((f) => { f.readOnly = false; });
@@ -6175,7 +6217,7 @@ function openCompose(draft = null) {
   const reader = $('#reader');
   const dictation = dictationTools(rich.editor);
   const box = el('div', { class: 'compose' }, [
-    toBox, subject, el('div', { class: 'reply-frame' }, [rich.editor, dictation.center]), rich.chips, rich.emojiPop,
+    toRow, ccBox, bccBox, subject, el('div', { class: 'reply-frame' }, [rich.editor, dictation.center]), rich.chips, rich.emojiPop,
     el('div', { class: 'reply-tools' }, [send, el('span', { class: 'sep' }), ...rich.formatTools, dictation.toolbar]), rich.picker,
   ]);
   // Filling in To (with its suggestions) and Subject comes first here, so those leave the big microphone in place.
@@ -6183,7 +6225,7 @@ function openCompose(draft = null) {
   box.addEventListener('pointerdown', (e) => { if (!e.target.closest('input, .to-wrap')) dictation.dismiss(e.target); });
   reader.replaceChildren(readerHead(draft ? 'Draft' : 'New message'), box);
   reader.hidden = false; barMeasure();
-  attachContactSuggest(to);
+  attachContactSuggest(to); attachContactSuggest(cc); attachContactSuggest(bcc);
   state.replyDraft = me;
   (draft && to.value ? rich.editor : to).focus();
 }
