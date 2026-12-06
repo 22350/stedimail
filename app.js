@@ -1635,7 +1635,9 @@ function openReport() {
         : 'What would you like StediMail to do? (Voice typing works here.)' });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
-      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\nYour address, so we can reply: ${state.me || '(none)'}\n\n${details}`)]);
+      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n` +
+        // Their address goes only with a request, for a reply; never with a problem report (Paul, 2026-12-06).
+        (kind === 'request' ? `Your address, so we can reply: ${state.me || '(none)'}\n` : '') + `\n${details}`)]);
     // One screenshot: taken here, picked from a file or pasted. It can show emails, so it's shown here before it's sent.
     let shot = null;
     const shotBox = el('div', { class: 'report-shot' });
@@ -1698,8 +1700,8 @@ function openReport() {
       const subject = `${kind === 'issue' ? 'Issue' : 'Request'}: ${words.slice(0, 8).join(' ')}${words.length > 8 ? '…' : ''}`;
       try {
         await sendToDropBox({
-          app: 'StediMail', subject, reply_to: state.me || '',
-          text: `${said}\n\n---\nFrom: ${state.me || '(not signed in)'}\n${details}\n`,
+          app: 'StediMail', subject, reply_to: kind === 'request' ? state.me || '' : '',
+          text: `${said}\n\n---\n${kind === 'request' ? `From: ${state.me || '(not signed in)'}\n` : ''}${details}\n`,
           attachments: shot ? [{ name: shot.name || 'screenshot.png', type: shot.type, data: await fileBase64(shot) }] : [],
         });
         close();
