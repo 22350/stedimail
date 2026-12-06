@@ -8060,7 +8060,9 @@ function gtasksSignIn() {
         resolve(resp.access_token);
       },
       error_callback: (err) => reject(new Error(err.type === 'popup_closed' ? 'The Google window was closed' : 'Google Tasks sign-in failed: ' + err.type)),
-    }).requestAccessToken({ login_hint: state.me, prompt: '' });
+    // No prompt: '' here: in the extension that means "don't show the window", and an account that never
+    // gave the Tasks permission then just fails (Paul, demo account, 2026-12-05). Google asks only the first time.
+    }).requestAccessToken({ login_hint: state.me });
   }).finally(() => { a.pending = null; });
   return a.pending;
 }
