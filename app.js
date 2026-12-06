@@ -1573,7 +1573,7 @@ async function renameUserLabel(l) {
 // ---------- Feedback: a tester's bug report or request, sent from their own Gmail ----------
 // Goes to the beta address (forwarded to Paul). Shows exactly what is sent before sending; no email
 // content is included, only what the tester types, the technical details listed, and any screenshot they attach.
-const REPORT_TO = 'beta@stedimail.com';
+const REPORT_TO = 'beta@stedisuite.com';
 const REPORT_SHOT_LIMIT = 10e6;
 const SCREENSHOT_SETTLE_MS = 500;   // the browser's share window has to finish closing
 const recentErrors = [];
