@@ -1570,10 +1570,29 @@ async function renameUserLabel(l) {
   if (wasShowing) state.folder = name;
 }
 
-// ---------- Feedback: a tester's bug report or request, sent from their own Gmail ----------
-// Goes to the beta address (forwarded to Paul). Shows exactly what is sent before sending; no email
-// content is included, only what the tester types, the technical details listed, and any screenshot they attach.
-const REPORT_TO = 'beta@stedisuite.com';
+// ---------- Feedback: a tester's bug report or request ----------
+// Goes to StediSuite's drop box (a Google Apps Script on the StediSuite account, ~/Work/stedisuite-reports),
+// which files it in the StediSuite inbox as an email from "StediSuite reports" (Paul, 2026-12-06: not from the
+// tester's own Gmail any more). Shows exactly what is sent before sending; no email content is included, only
+// what the tester types, the technical details listed, their address for a reply, and any screenshot they attach.
+const DROP_BOX = 'https://script.google.com/macros/s/AKfycbwVI4zFlV77lpJitA5cgtO5mzkTMeOVMVHIPhcpSa4b-OP9_IaGGoWsP-Cyf21M8k2bhQ/exec';
+
+// Send one report to the drop box. Plain text, so the browser sends it straight away without asking first.
+async function sendToDropBox(report) {
+  const r = await fetch(DROP_BOX, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(report) });
+  const answer = await r.json().catch(() => null);
+  if (!answer?.ok) throw new Error(answer?.error || `the report box answered ${r.status}`);
+  return answer.id;
+}
+
+function fileBase64(file) {
+  return new Promise((done, fail) => {
+    const rd = new FileReader();
+    rd.onload = () => done(String(rd.result).split(',')[1] || '');
+    rd.onerror = () => fail(rd.error);
+    rd.readAsDataURL(file);
+  });
+}
 const REPORT_SHOT_LIMIT = 10e6;
 const SCREENSHOT_SETTLE_MS = 500;   // the browser's share window has to finish closing
 const recentErrors = [];
@@ -1616,7 +1635,7 @@ function openReport() {
         : 'What would you like StediMail to do? (Voice typing works here.)' });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
-      el('pre', {}, `To: ${REPORT_TO}\nFrom: your Gmail${state.me ? ' (' + state.me + ')' : ''}\n\n${details}`)]);
+      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\nYour address, so we can reply: ${state.me || '(none)'}\n\n${details}`)]);
     // One screenshot: taken here, picked from a file or pasted. It can show emails, so it's shown here before it's sent.
     let shot = null;
     const shotBox = el('div', { class: 'report-shot' });
@@ -1675,14 +1694,19 @@ function openReport() {
       const said = text.value.trim();
       if (!said) { text.focus(); toast('Please say what happened first.'); return; }
       send.disabled = true; send.textContent = 'Sending…';
-      const subject = `[StediMail ${kind}] ${said.split(/\s+/).slice(0, 8).join(' ')}${said.split(/\s+/).length > 8 ? '…' : ''}`;
+      const words = said.split(/\s+/);
+      const subject = `${kind === 'issue' ? 'Issue' : 'Request'}: ${words.slice(0, 8).join(' ')}${words.length > 8 ? '…' : ''}`;
       try {
-        await sendMail({ To: REPORT_TO, Subject: subject }, `${said}\n\n---\n${details}\n`, undefined, shot ? { files: [shot] } : {});
+        await sendToDropBox({
+          app: 'StediMail', subject, reply_to: state.me || '',
+          text: `${said}\n\n---\nFrom: ${state.me || '(not signed in)'}\n${details}\n`,
+          attachments: shot ? [{ name: shot.name || 'screenshot.png', type: shot.type, data: await fileBase64(shot) }] : [],
+        });
         close();
         toast('Sent. Thank you!');
       } catch (e) {
         send.disabled = false; send.textContent = 'Send';
-        if (!(e instanceof AuthError)) toast('Could not send: ' + e.message);
+        toast('Could not send: ' + e.message);
       }
     });
     dlg.replaceChildren(el('h2', {}, kind === 'issue' ? 'Something’s wrong' : 'I have a request'), text, shotBox, picker, show,
