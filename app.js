@@ -3809,11 +3809,16 @@ function bodyFrame(m) {
     // taller every time the frame grew to fit it, without end. The holder keeps the reader's scroll in place.
     const fit = () => {
       const holder = frame.parentElement, de = doc.documentElement;
-      if (!holder) return;
+      // A fit left over from this email's first showing (before its own pictures were filled in, which
+      // loads it again) measured the replaced, empty page as nothing and shrank the box to its smallest:
+      // Gmail's "Address not found" bounce, with its error icon, couldn't be read (Paul, 2026-12-06).
+      if (!holder || frame.contentDocument !== doc) return;
       holder.style.minHeight = holder.offsetHeight + 'px';
+      const before = frame.style.height;
       frame.style.minHeight = '0';
       frame.style.height = '0';
       const height = de.scrollHeight;
+      if (!height) { frame.style.height = before; frame.style.minHeight = holder.style.minHeight = ''; return; }
       frame.style.height = height + 'px';
       // A sideways scrollbar on a wide email takes room from the text; give it back.
       frame.style.height = height + Math.max(0, de.scrollHeight - de.clientHeight) + 'px';
