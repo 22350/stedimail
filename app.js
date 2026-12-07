@@ -6823,8 +6823,19 @@ async function tasksFileId() {
 async function pullTasks() {
   try {
     const id = await tasksFileId();
-    if (store.get('tasksDirty', false) || !id) {
-      if (id || tasksData().items.length || tasksData().projects.length) await pushTasks();
+    if (!id) {
+      if (tasksData().items.length || tasksData().projects.length) await pushTasks();
+    } else if (store.get('tasksDirty', false)) {
+      // Changes made here before Google's copy was read are added to it, never put in its place: after a
+      // reinstall the copy here starts empty, and one task added then replaced everything in Drive
+      // (Paul, 2026-12-07). A task deleted here meanwhile may come back; nothing is lost.
+      const remote = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+      tasks.data = mergeTasks(remote, tasksData());
+      Object.assign(taskHistory, { undo: [], redo: [], base: null });
+      tasksData();
+      renderUndo();
+      store.set('tasks', tasks.data);
+      await pushTasks();
     } else {
       const remote = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
       tasks.data = upgradeTasks({ projects: remote.projects, hidden: remote.hidden || [], columns: remote.columns || [], items: remote.items || [] });
@@ -6858,6 +6869,83 @@ async function pushTasks() {
     store.set('tasksFileId', id);
   }
   if (JSON.stringify(tasksData()) === body) store.set('tasksDirty', false);
+}
+
+// Google's copy with the changes made here added: projects and tasks only here are added, a task in both
+// takes the version made here, and a project's columns are Google's plus any new ones made here.
+function mergeTasks(remote, local) {
+  const r = upgradeTasks({ projects: remote.projects || [], hidden: remote.hidden || [], columns: remote.columns || [], items: remote.items || [] });
+  for (const lp of local.projects || []) {
+    const rp = r.projects.find((p) => p.name === lp.name);
+    if (!rp) r.projects.push(lp);
+    else for (const c of lp.columns || []) if (!rp.columns.includes(c)) rp.columns.push(c);
+  }
+  const byId = new Map(r.items.map((t) => [t.id, t]));
+  for (const t of local.items || []) byId.set(t.id, t);
+  r.items = [...byId.values()];
+  r.hidden = [...new Set([...(r.hidden || []), ...(local.hidden || [])])];
+  return r;
+}
+
+// Settings > "Restore an earlier copy" (Paul, 2026-12-07): Drive keeps earlier versions of the task file
+// (about 30 days). Offers the two latest that differ from what's here now, so a version from before a
+// mistake is in reach even after a few more changes. Restoring saves it as the newest version, so the one
+// it replaces stays in Drive's list too.
+async function restoreTasksCopy() {
+  toast('Looking for earlier copies of your tasks…');
+  let found = [];
+  try {
+    const id = await tasksFileId();
+    if (!id) { toast('There are no saved copies of your tasks in Google Drive yet.'); return; }
+    const { revisions = [] } = await (await tasksFetch(
+      `https://www.googleapis.com/drive/v3/files/${id}/revisions?pageSize=200&fields=revisions(id,modifiedTime)`)).json();
+    const now = JSON.stringify(tasksData());
+    const seen = new Set([now]);
+    for (const rev of revisions.slice(0, -1).reverse().slice(0, 40)) {
+      const text = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files/${id}/revisions/${rev.id}?alt=media`)).text();
+      let data;
+      try { data = upgradeTasks(JSON.parse(text)); } catch { continue; }
+      const key = JSON.stringify(data);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({ when: new Date(rev.modifiedTime), data });
+      if (found.length === 2) break;
+    }
+  } catch (e) {
+    toast('Couldn\u2019t read the earlier copies: ' + e.message);
+    return;
+  }
+  if (!found.length) { toast('Google Drive has no earlier copy that differs from your tasks now.'); return; }
+  const count = (d) => `${d.items.length} task${d.items.length === 1 ? '' : 's'}, ${d.projects.length} project${d.projects.length === 1 ? '' : 's'}`;
+  const dlg = el('dialog', { class: 'pick-labels', 'aria-label': 'Restore an earlier copy of your tasks' });
+  const shut = () => { dlg.close(); dlg.remove(); };
+  const rows = found.map(({ when, data }) => {
+    const b = el('button', { type: 'button', class: 'primary' }, 'Restore');
+    b.addEventListener('click', async () => {
+      shut();
+      tasks.data = data;
+      Object.assign(taskHistory, { undo: [], redo: [], base: null });
+      tasksData();
+      renderUndo();
+      store.set('tasks', tasks.data);
+      store.set('tasksDirty', true);
+      try {
+        await pushTasks();
+        tasks.synced = true;
+        toast(`Restored your tasks from ${when.toLocaleString()}.`);
+      } catch (e) { tasksOffline(e.message); }
+      if (tasks.open) renderTasks(true);
+    });
+    return el('div', { class: 'pick-row' }, [el('span', {}, `${when.toLocaleString()}: ${count(data)}`), b]);
+  });
+  const cancel = el('button', { type: 'button' }, 'Cancel');
+  cancel.addEventListener('click', shut);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); shut(); });
+  dlg.append(el('h2', {}, 'Restore an earlier copy of your tasks'),
+    el('p', {}, `Your tasks now: ${count(tasksData())}. Pick the copy to go back to. It replaces your tasks now; the copy now stays in Google Drive's list, so you can come back to it here.`),
+    el('div', { class: 'pick-list' }, rows), el('div', { class: 'pick-buttons' }, [cancel]));
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 function tasksOffline(why) {
@@ -8652,6 +8740,7 @@ function wireUi() {
   });
   $('#set-signout').addEventListener('click', () => { $('#settings').close(); signOut(); });
   $('#set-rules').addEventListener('click', openGmailRules);
+  $('#set-restore-tasks').addEventListener('click', () => { $('#settings').close(); restoreTasksCopy(); });
   $('#set-snooze-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(SNOOZE_SCRIPT); toast('Helper script copied — paste it into a new Apps Script project'); }
     catch { toast('Could not copy'); }
