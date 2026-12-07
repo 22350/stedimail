@@ -92,6 +92,17 @@
       <p class="hint">StediMail brings snoozed emails back whenever it's open. To have them come back on time even when it's closed (e.g. on your phone): click <b>Copy helper script</b>, open <b>Google Apps Script</b>, make a new project, paste over everything, save, then choose <b>install</b> in the toolbar and click <b>Run</b> (allow access when Google asks). Once is enough.</p>
       <div class="color-row"><button type="button" id="set-snooze-copy">Copy helper script</button><a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script</a></div>
     </div>
+    <div class="field">
+      <span>Undo send</span>
+      <select id="set-undosend" aria-label="Undo send time">
+        <option value="0">Off: send at once</option>
+        <option value="5">5 seconds</option>
+        <option value="10">10 seconds</option>
+        <option value="20">20 seconds</option>
+        <option value="30">30 seconds</option>
+      </select>
+      <p class="hint">After you click Send, the email closes and a red Undo button counts down to the right of the search box; the email goes when it reaches 0. Undo opens it again to edit. Gmail's own Undo Send setting only works on Gmail's website, so StediMail has its own.</p>
+    </div>
     <div class="settings-group" aria-label="Task settings">
       <h3 class="settings-title">Task settings</h3>
       <div class="field">
@@ -106,17 +117,6 @@
         <button type="button" id="set-restore-tasks">Restore an earlier copy…</button>
         <p class="hint">Google Drive keeps earlier copies of your tasks for about 30 days. This shows the two latest that differ from your tasks now.</p>
       </div>
-    </div>
-    <div class="field">
-      <span>Undo send</span>
-      <select id="set-undosend" aria-label="Undo send time">
-        <option value="0">Off: send at once</option>
-        <option value="5">5 seconds</option>
-        <option value="10">10 seconds</option>
-        <option value="20">20 seconds</option>
-        <option value="30">30 seconds</option>
-      </select>
-      <p class="hint">After you click Send, the email closes and a red Undo button counts down to the right of the search box; the email goes when it reaches 0. Undo opens it again to edit. Gmail's own Undo Send setting only works on Gmail's website, so StediMail has its own.</p>
     </div>
     <div class="field">
       <span>Background</span>
