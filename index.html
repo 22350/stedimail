@@ -83,18 +83,6 @@
       <button type="button" id="set-add" class="add-col">+ Add column</button>
     </div>
     <div class="field">
-      <span>StediTask on this computer</span>
-      <label class="check"><input type="checkbox" id="set-steditask"> Give each column a project in the StediTask window</label>
-      <p class="hint">Renaming a column renames its project. Removing a column keeps the project and its tasks. Projects made in StediTask only become columns if you say yes there.</p>
-      <label class="check"><input type="checkbox" id="set-gtasks"> Link StediTask to Google Tasks (both ways)</label>
-      <p class="hint">Each project is a Google Tasks list (General is "My Tasks"). Adding, changing, finishing or deleting a task in either place does the same in the other. The time, alarm and CoLab people go in the Google task's notes.</p>
-    </div>
-    <div class="field">
-      <span>StediTask saved copies</span>
-      <button type="button" id="set-restore-tasks">Restore an earlier copy…</button>
-      <p class="hint">Google Drive keeps earlier copies of your tasks for about 30 days. This shows the two latest that differ from your tasks now.</p>
-    </div>
-    <div class="field">
       <span>Rules</span>
       <button type="button" id="set-rules">Open Gmail rules (filters)</button>
     </div>
@@ -102,6 +90,20 @@
       <span>Snooze on time (optional)</span>
       <p class="hint">StediMail brings snoozed emails back whenever it's open. To have them come back on time even when it's closed (e.g. on your phone): click <b>Copy helper script</b>, open <b>Google Apps Script</b>, make a new project, paste over everything, save, then choose <b>install</b> in the toolbar and click <b>Run</b> (allow access when Google asks). Once is enough.</p>
       <div class="color-row"><button type="button" id="set-snooze-copy">Copy helper script</button><a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script</a></div>
+    </div>
+    <div class="settings-group" aria-label="StediTask">
+      <div class="field">
+        <span>StediTask on this computer</span>
+        <label class="check"><input type="checkbox" id="set-steditask"> Give each column a project in the StediTask window</label>
+        <p class="hint">Renaming a column renames its project. Removing a column keeps the project and its tasks. Projects made in StediTask only become columns if you say yes there.</p>
+        <label class="check"><input type="checkbox" id="set-gtasks"> Link StediTask to Google Tasks (both ways)</label>
+        <p class="hint">Each project is a Google Tasks list (General is "My Tasks"). Adding, changing, finishing or deleting a task in either place does the same in the other. The time, alarm and CoLab people go in the Google task's notes.</p>
+      </div>
+      <div class="field">
+        <span>StediTask saved copies</span>
+        <button type="button" id="set-restore-tasks">Restore an earlier copy…</button>
+        <p class="hint">Google Drive keeps earlier copies of your tasks for about 30 days. This shows the two latest that differ from your tasks now.</p>
+      </div>
     </div>
     <div class="field">
       <span>Undo send</span>
