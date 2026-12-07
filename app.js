@@ -3110,18 +3110,10 @@ async function removeColumn(i, afterDelete = false, { askTasks = true } = {}) {
     toast(said(`Removed the “${name}” column. Your label is unchanged.`), { label: 'Undo', run: undo, redo });
     return;
   }
-  // An empty StediMail column's label is deleted too, so nothing is left behind; one with emails keeps it.
-  let empty = false;
-  try { empty = id && (await api(`/labels/${id}`)).threadsTotal === 0; } catch {}
-  if (empty) {
-    try {
-      await api(`/labels/${id}`, { method: 'DELETE' });
-      delete state.labelIds[name];
-      toast(said(`Removed “${name}” and its empty Gmail label.`), { label: 'Undo', run: undo, redo });
-      return;
-    } catch {}
-  }
-  toast(said(`Removed “${name}”. Its emails keep the label in Gmail.`), { label: 'Undo', run: undo, redo });
+  // StediMail never deletes a column's Gmail label on its own (Paul, 2026-12-07): deleting a label takes it
+  // off every email that has it, and an Undo that brought the emails back from Trash then left them
+  // unlabelled. The label stays in Gmail, empty or not; the person can delete it there.
+  toast(said(`Removed “${name}”. Its Gmail label is kept.`), { label: 'Undo', run: undo, redo });
 }
 
 async function addColumn(name, ask = false) {
