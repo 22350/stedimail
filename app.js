@@ -1144,7 +1144,13 @@ async function runBulk(action, arg) {
       redo: async () => { await redoIt(); await refreshAfterBulk(); },
     });
     // Its Undo (and Ctrl+Z) brings the column back; the next one brings the emails back.
-    if (action === 'trash' && whole > 0 && whole < columns().length) await removeColumn(whole, true);
+    // Asked first, column and project separately (Paul, 2026-12-07: "keep" in the project question was
+    // taken for the column, which closed anyway).
+    if (action === 'trash' && whole > 0 && whole < columns().length) {
+      const colName = settings.columns[whole - 1];
+      if (await askConfirm(`“${colName}” is empty now.\n\nRemove the column too, or keep it?`,
+        'Remove the column', { cancelLabel: 'Keep the column', danger: false })) await removeColumn(whole, true);
+    }
     // A sidebar folder or search (Promotions, …) shown as the left column: emptied, it closes too.
     if (action === 'trash' && whole < 0 && state.search) clearSearch();
   } catch (e) {
