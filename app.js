@@ -1616,6 +1616,8 @@ function reportDetails() {
 }
 
 function openReport() {
+  // Feedback pressed while StediTask is showing is StediTask's feedback (Paul, 2026-12-06).
+  const appName = document.body.classList.contains('tasks-on') ? 'StediTask' : 'StediMail';
   const dlg = el('dialog', { class: 'report', 'aria-label': 'Feedback' });
   let kind = null;
   const close = () => { dlg.close(); dlg.remove(); };
@@ -1632,7 +1634,7 @@ function openReport() {
   const write = () => {
     const text = el('textarea', { rows: '6', 'aria-label': kind === 'issue' ? 'What went wrong' : 'What you would like',
       placeholder: kind === 'issue' ? 'What happened, and what did you expect? (Voice typing works here.)'
-        : 'What would you like StediMail to do? (Voice typing works here.)' });
+        : `What would you like ${appName} to do? (Voice typing works here.)` });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
       el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n` +
@@ -1699,10 +1701,15 @@ function openReport() {
       const words = said.split(/\s+/);
       const subject = `${kind === 'issue' ? 'Issue' : 'Request'}: ${words.slice(0, 8).join(' ')}${words.length > 8 ? '…' : ''}`;
       try {
-        await sendToDropBox({
-          app: 'StediMail', subject, reply_to: kind === 'request' ? state.me || '' : '',
+        const report = {
+          app: appName, subject, reply_to: kind === 'request' ? state.me || '' : '',
           text: `${said}\n\n---\n${kind === 'request' ? `From: ${state.me || '(not signed in)'}\n` : ''}${details}\n`,
           attachments: shot ? [{ name: shot.name || 'screenshot.png', type: shot.type, data: await fileBase64(shot) }] : [],
+        };
+        // A drop box that doesn't know StediTask yet takes it as StediMail, marked StediTask in the subject.
+        await sendToDropBox(report).catch((e) => {
+          if (appName === 'StediMail' || !/unknown app/i.test(e.message)) throw e;
+          return sendToDropBox({ ...report, app: 'StediMail', subject: `StediTask – ${subject}` });
         });
         close();
         toast('Sent. Thank you!');
@@ -4170,15 +4177,16 @@ function renderActions(box, id) {
     iconButton('Add to Tasks', 'addTask', () => openTaskDialog({ project: GENERAL, title: t?.subject || '',
       notes: `${t?.subject || 'Email'}: https://mail.google.com/mail/?authuser=${encodeURIComponent(state.me)}#all/${id}` })),
     el('span', { class: 'tool-sep' }),
-    // ⋮: the star, color and Move to folder as icons, then Open in Gmail as a link (Paul, 2026-11-19).
+    // ⋮: the star, color and Move to folder as icons (Paul, 2026-11-19).
     iconButton('More', 'more', (b) => openMenu(b, [
       { icons: [
         t?.labels.has('STARRED') ? { icon: 'starOn', label: 'Remove star', run: () => toggleStar(id) } : { icon: 'star', label: 'Add star', run: () => toggleStar(id) },
         { icon: 'palette', label: color ? `Color: ${color.name}` : 'Color', run: () => setTimeout(() => openColorPicker(b, id)) },
         { icon: 'folder', label: 'Move to folder', run: () => setTimeout(() => openFolderMenu(b, id)) },
       ] },
-      { link: 'Open in Gmail', run: () => window.open(gmail.href, '_blank', 'noopener') },
     ])),
+    // Open in Gmail back on the row as a plain link, not in ⋮ (Paul, 2026-12-06).
+    gmail,
     // Unsubscribe sits right after "Open in Gmail" (Paul, 2026-11-03), kept when this row is redrawn.
     ...(state.unsub?.id === id ? [state.unsub.el] : []),
   );
