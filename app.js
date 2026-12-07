@@ -6896,6 +6896,11 @@ function mergeTasks(remote, local) {
 // mistake is in reach even after a few more changes. Restoring saves it as the newest version, so the one
 // it replaces stays in Drive's list too.
 async function restoreTasksCopy() {
+  // Asked first, every time (Paul, 2026-12-07): StediSuite uses your email only with your permission.
+  const ok = await askConfirm('To find the earlier copies of your tasks, StediTask uses your email address ' +
+    `(${state.me || 'your Google account'}) to look in your Google Drive. Do you give it permission to do that?`,
+    'Give permission', { cancelLabel: 'Cancel', danger: false });
+  if (!ok) return;
   toast('Looking for earlier copies of your tasks…');
   let found = [];
   try {
