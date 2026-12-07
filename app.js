@@ -4244,6 +4244,39 @@ async function flushReplyDraft() {
   if (d) await d.save().catch((e) => { if (!(e instanceof AuthError)) toast('Could not save draft: ' + e.message); });
 }
 
+// Typed web and email addresses become links (Paul, 2026-12-06: "it should be turned into a hyperlink no
+// matter what"). Turns every address in the message that isn't a link yet into one: https://…, www.…,
+// name.com-style addresses and email addresses. While typing, the word the cursor is still on is left
+// alone until a space, Enter or a paste ends it; before sending, everything is done.
+const AUTO_LINK = /\b[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}\b|\bhttps?:\/\/[^\s<>"]+|\bwww\.[^\s<>"]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|edu|gov|mil|io|co|us|uk|ca|au|de|fr|info|biz|me|tv|app|dev|ai|ly|gg|xyz|online|site|news)(?:\/[^\s<>"]*)?(?![\w@])/gi;
+function autoLink(root, spareCaretWord) {
+  const sel = window.getSelection();
+  const caret = spareCaretWord && sel?.rangeCount && root.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
+    { acceptNode: (n) => (n.parentElement?.closest('a, [data-forward] a') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  const nodes = [];
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
+  let made = 0;
+  for (let node of nodes) {
+    AUTO_LINK.lastIndex = 0;
+    const found = [];
+    for (let m; (m = AUTO_LINK.exec(node.data));) {
+      const word = m[0].replace(/[.,!?;:)\]}'"]+$/, '');        // a full stop after an address isn't part of it
+      if (/^[\w.-]+$/.test(word) && /^\d/.test(word.split('.').pop())) continue;   // numbers like 3.14
+      found.push([m.index, word]);
+    }
+    for (const [at, word] of found.reverse()) {            // from the end, so earlier offsets stay right
+      if (caret && caret.startContainer === node && caret.startOffset >= at && caret.startOffset <= at + word.length) continue;
+      const r = document.createRange();
+      r.setStart(node, at); r.setEnd(node, at + word.length);
+      const href = word.includes('@') && !/^https?:/i.test(word) ? 'mailto:' + word : /^[a-z]+:/i.test(word) ? word : 'https://' + word;
+      r.surroundContents(el('a', { href }));                // live ranges (the cursor) move along with the text
+      made++;
+    }
+  }
+  return made;
+}
+
 // Formatted editor with attachments, shared by the reply box and the compose window: the editor, its
 // attachment chips, emoji pop-up and the formatting buttons (B I U, lists, attach, link, emoji).
 function richEditor(placeholder, changed) {
@@ -4251,6 +4284,14 @@ function richEditor(placeholder, changed) {
   const editor = el('div', { class: 'reply-editor', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
     'data-placeholder': placeholder });
   editor.addEventListener('input', changed);
+  // An address becomes a link once the word ends: a space, Enter, a paste, or leaving the message.
+  editor.addEventListener('input', (e) => {
+    const t = e.inputType || '';
+    if ((t === 'insertText' && /\s/.test(e.data || '')) || /^insert(Paragraph|LineBreak|FromPaste|FromDrop|ReplacementText)$/.test(t)) {
+      if (autoLink(editor, true)) changed();
+    }
+  });
+  editor.addEventListener('blur', () => { if (autoLink(editor, false)) changed(); });
   const chips = el('div', { class: 'reply-files' });
   const removeBtn = (name, run) => {
     const x = el('button', { type: 'button', title: 'Remove', 'aria-label': `Remove ${name}` }, '✕');
@@ -4414,6 +4455,7 @@ function richEditor(placeholder, changed) {
     editor, chips, emojiPop, picker, files, formatTools, takeDrops,
     isEmpty: () => !editor.innerText.trim() && !files.length && !links.length,
     content: () => {
+      autoLink(editor, false);
       const ready = links.filter((l) => l.status === 'ready');
       return {
         text: editor.innerText + ready.map((l) => `\n\n${l.file.name} (${fileSize(l.file.size)}): ${l.url}`).join(''),
