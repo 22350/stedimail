@@ -1478,3 +1478,9 @@ body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room,
 dialog .settings-group { display: flex; flex-direction: column; gap: .9rem; margin: 0 -1em; padding: .9rem 1em;
   background: rgba(255,255,255,.06); border-block: 1px solid var(--border); }
 html.light dialog .settings-group { background: var(--bg); }
+/* Section titles, underlined like StediNote's note titles: thin, a little faded, a gap above the line, and
+   running one character past the text (Paul, 2026-12-07). */
+dialog .settings-title { margin: 0; font-size: 1.1rem; font-weight: 600;
+  text-decoration: underline 0.5px; text-decoration-color: color-mix(in srgb, currentColor 70%, transparent);
+  text-underline-offset: 7px; text-decoration-skip-ink: none; }
+dialog .settings-title::after { content: '\2007'; white-space: pre; }
