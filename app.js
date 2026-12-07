@@ -1637,9 +1637,12 @@ function openReport() {
         : `What would you like ${appName} to do? (Voice typing works here.)` });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
-      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n` +
-        // Their address goes only with a request, for a reply; never with a problem report (Paul, 2026-12-06).
-        (kind === 'request' ? `Your address, so we can reply: ${state.me || '(none)'}\n` : '') + `\n${details}`)]);
+      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n\n${details}`)]);
+    // Where our answer goes (Paul, 2026-12-07): optional, filled in with the Gmail they're signed in with.
+    // Empty = no answer. A problem gets steps to fix it or "we're working on it"; a request gets a thank-you.
+    const replyTo = el('input', { type: 'email', value: state.me || '', autocomplete: 'email',
+      'aria-label': 'Your email, for our answer (optional)', placeholder: 'Your email (optional)' });
+    const replyRow = el('label', { class: 'report-reply' }, [el('span', {}, 'Email me the answer (optional)'), replyTo]);
     // One screenshot: taken here, picked from a file or pasted. It can show emails, so it's shown here before it's sent.
     let shot = null;
     const shotBox = el('div', { class: 'report-shot' });
@@ -1697,13 +1700,14 @@ function openReport() {
     send.addEventListener('click', async () => {
       const said = text.value.trim();
       if (!said) { text.focus(); toast('Please say what happened first.'); return; }
+      if (replyTo.value.trim() && !replyTo.checkValidity()) { replyTo.focus(); toast('That email address doesn\u2019t look right. Fix it, or empty the box.'); return; }
       send.disabled = true; send.textContent = 'Sending…';
       const words = said.split(/\s+/);
       const subject = `${kind === 'issue' ? 'Issue' : 'Request'}: ${words.slice(0, 8).join(' ')}${words.length > 8 ? '…' : ''}`;
       try {
         const report = {
-          app: appName, subject, reply_to: kind === 'request' ? state.me || '' : '',
-          text: `${said}\n\n---\n${kind === 'request' ? `From: ${state.me || '(not signed in)'}\n` : ''}${details}\n`,
+          app: appName, subject, type: kind, reply_to: replyTo.value.trim(),
+          text: `${said}\n\n---\n${details}\n`,
           attachments: shot ? [{ name: shot.name || 'screenshot.png', type: shot.type, data: await fileBase64(shot) }] : [],
         };
         // A drop box that doesn't know StediTask yet takes it as StediMail, marked StediTask in the subject.
@@ -1718,7 +1722,7 @@ function openReport() {
         toast('Could not send: ' + e.message);
       }
     });
-    dlg.replaceChildren(el('h2', {}, kind === 'issue' ? 'Something’s wrong' : 'I have a request'), text, shotBox, picker, show,
+    dlg.replaceChildren(el('h2', {}, kind === 'issue' ? 'Something’s wrong' : 'I have a request'), text, shotBox, picker, replyRow, show,
       el('div', { class: 'ask-buttons' }, [back, send]));
     text.focus();
   };
