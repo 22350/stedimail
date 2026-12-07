@@ -4617,7 +4617,8 @@ function renderReplyBox(last, threadId, draft = null) {
   const field = (label) => {
     const input = el('input', { class: 'reply-addr', autocomplete: 'off', 'aria-label': label });
     input.addEventListener('input', () => { dirty = true; });
-    const row = el('div', { class: 'reply-row' }, [el('span', { class: 'reply-row-label' }, label), el('div', { class: 'reply-row-field' }, input)]);
+    const row = el('div', { class: 'reply-row' }, [el('span', { class: 'reply-row-label' }, label),
+      el('div', { class: 'reply-row-field addr-tagged' }, [input, el('span', { class: 'addr-tag', 'aria-hidden': 'true' }, label)])]);
     return { input, row };
   };
   const toF = field('To'), ccF = field('Cc'), bccF = field('Bcc');
@@ -6220,8 +6221,10 @@ function openCompose(draft = null) {
   const subject = el('input', { placeholder: 'Subject' });
   for (const f of [to, cc, bcc, subject]) f.addEventListener('input', changed);
   // Cc and Bcc open from their words beside To, as in the reply box (Paul, 2026-12-05)
-  const toBox = el('div', { class: 'compose-to-field' }, to);   // attachContactSuggest wraps the field in place
-  const ccBox = el('div', { hidden: '' }, cc), bccBox = el('div', { hidden: '' }, bcc);
+  // Each address field says on its right which it is, also once filled in (Paul, 2026-12-06).
+  const tag = (label) => el('span', { class: 'addr-tag', 'aria-hidden': 'true' }, label);
+  const toBox = el('div', { class: 'compose-to-field addr-tagged' }, [to, tag('To')]);   // attachContactSuggest wraps the field in place
+  const ccBox = el('div', { class: 'addr-tagged', hidden: '' }, [cc, tag('Cc')]), bccBox = el('div', { class: 'addr-tagged', hidden: '' }, [bcc, tag('Bcc')]);
   const showCc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Cc'), showBcc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Bcc');
   const openRow = (b, btn) => { b.hidden = false; btn.hidden = true; b.querySelector('input').focus(); };
   showCc.addEventListener('click', () => openRow(ccBox, showCc));

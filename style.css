@@ -1467,3 +1467,8 @@ body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room,
 /* The open email starts just below the top bar, since the bar now sits on top (Paul, 2026-12-02): its subject
    was hidden under the bar and a sliver showed above it. */
 .reader, .reader-resize { top: var(--bar-bottom, 0); }
+
+/* To, Cc or Bcc on the right of each address field, also once filled in (Paul, 2026-12-06) */
+.addr-tagged { position: relative; }
+.addr-tagged input { padding-right: 2.8rem; }
+.addr-tag { position: absolute; right: .6rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .8rem; font-weight: 600; pointer-events: none; }
