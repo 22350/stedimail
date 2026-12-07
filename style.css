@@ -1441,7 +1441,8 @@ body:has(#bulk:not([hidden])) .board { padding-top: calc(1rem + var(--bulk-room,
 .bar .app-switch button, .bar .app-switch #btn-tasks, .bar .app-switch #btn-tasks[aria-pressed="true"] {
   height: 32px; padding: 0 .85rem; border-radius: 999px; font-size: .9rem; font-weight: 600; line-height: 1;
   background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); box-sizing: border-box; }
-.bar .app-switch button:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }
+.bar .app-switch button:hover:not(:disabled),
+.bar .app-switch #btn-tasks:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }   /* #btn-tasks by id: its own rule above outranked :hover, so Mail in Tasks didn't light (Paul, 2026-12-07) */
 
 .task-finish .undo-mini { width: 17px; height: 17px; display: block; }
 /* Narrower windows (Paul, 2026-12-02: the search box was squeezed to a sliver at ~1230px): the search box
