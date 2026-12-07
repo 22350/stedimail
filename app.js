@@ -6368,40 +6368,8 @@ function columnRow(name, orig, isInbox) {
   return row;
 }
 
-// Apps Script helper (runs in the user's own Google account every 5 minutes): wakes Mailboard-snoozed
-// emails on time even when Mailboard is closed. Same label format as snoozeName()/snoozeDue().
-const SNOOZE_SCRIPT = `// StediMail snooze helper: brings snoozed emails back to the Inbox on time.
-// Run "install" once (allow access when asked). It then checks every 5 minutes.
-const PREFIX = 'Mailboard/Snooze/';
-const FLAG = 'Mailboard Snoozed';
-
-function wakeSnoozed() {
-  const now = new Date();
-  const flag = GmailApp.getUserLabelByName(FLAG);
-  GmailApp.getUserLabels().forEach(function (label) {
-    const name = label.getName();
-    if (name.indexOf(PREFIX) !== 0) return;
-    const m = /^(\\d{4})(\\d{2})(\\d{2})-(\\d{2})(\\d{2})Z$/.exec(name.slice(PREFIX.length));
-    if (!m) return;
-    const due = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]));
-    if (due > now) return;
-    let threads;
-    while ((threads = label.getThreads(0, 100)).length) {
-      GmailApp.moveThreadsToInbox(threads);
-      GmailApp.markThreadsUnread(threads);
-      if (flag) flag.removeFromThreads(threads);
-      label.removeFromThreads(threads);
-    }
-    label.deleteLabel();
-  });
-}
-
-function install() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('wakeSnoozed').timeBased().everyMinutes(5).create();
-  wakeSnoozed();
-}
-`;
+// The Apps Script snooze helper was taken out of Settings (Paul, 2026-12-07: nobody could set it up). Helpers
+// already installed keep working: same label format as snoozeName()/snoozeDue().
 
 const DEFAULT_BAR = '#373a2b';
 
@@ -8750,10 +8718,6 @@ function wireUi() {
   $('#set-signout').addEventListener('click', () => { $('#settings').close(); signOut(); });
   $('#set-rules').addEventListener('click', openGmailRules);
   $('#set-restore-tasks').addEventListener('click', () => { $('#settings').close(); restoreTasksCopy(); });
-  $('#set-snooze-copy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(SNOOZE_SCRIPT); toast('Helper script copied — paste it into a new Apps Script project'); }
-    catch { toast('Could not copy'); }
-  });
   $('#btn-setup-save').addEventListener('click', () => {
     const id = $('#setup-client').value.trim();
     if (!id) return;
