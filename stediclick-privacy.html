@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StediClick — privacy, security and your data</title>
+<meta name="theme-color" content="#373a2b">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+  body { margin: 0; background: #16181c; color: #e8eae0; font: 18px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { background: #373a2b; padding: 18px 24px; }
+  header a { color: #eef0e4; font-weight: 700; font-size: 1.3rem; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 24px 64px; }
+  h1 { font-size: 1.8rem; margin: .6em 0 .2em; }
+  h2 { font-size: 1.2rem; margin: 1.8em 0 .4em; color: #d9e8a6; }
+  h3 { font-size: 1.05rem; margin: 1.4em 0 .3em; }
+  a { color: #b9d27a; }
+  .muted { color: #a4a896; }
+  li { margin: .3em 0; }
+</style>
+</head>
+<body>
+<header><a href="./">StediSuite</a></header>
+<main>
+<h1>StediClick: privacy, security and your data</h1>
+<p class="muted">StediClick for Windows, test (alpha) version. Last updated 8 December 2026.</p>
+
+<h2>The short version</h2>
+<p>StediClick works entirely on your own computer. It sends nothing anywhere unless you press <strong>Send</strong>
+in a problem report, or, during alpha testing, if you agree to send a daily tuning report. Every feature works without ever sending a report. It never saves what you type, and never records which websites or programs you use.
+It never saves or sends a picture of your screen unless you choose to: a screenshot is only added to a problem
+report if you press its screenshot button, and you see it (and can remove it) before you send.</p>
+
+<h2>What it keeps on your computer</h2>
+<ul>
+  <li>Plain numbers about how the mouse and keys move: how much the pointer shakes when you hold still, how far it
+    jumps as you click, the time between two presses of the same key. A key is recorded only as "key", never which letter.</li>
+  <li>One short line of these numbers per minute, so it can compare today with other days. Raw movement stays in memory
+    for a few minutes and is then thrown away.</li>
+  <li>Your settings, and the list of words you taught the word fixer.</li>
+  <li>Results of the on-screen tests you start yourself (the typing test keeps the sentences you type into its own box).</li>
+</ul>
+<p>All of it is plain text in one folder, <code>%APPDATA%\StediClick</code>. The control panel has a button to open it.
+You can read it in Notepad and delete any of it at any time.</p>
+
+<h2>What it never records</h2>
+<ul>
+  <li>What you type: no letters, words, passwords or messages. The word fixer looks at the word you're typing in memory
+    and forgets it straight away, and it switches itself off in password boxes and password managers.</li>
+  <li>Your screen: no screenshots, window titles or text are saved or sent. The magnet asks Windows only for the
+    <em>positions</em> of buttons and links, never their names, and uses them at once without saving them. A few
+    programs (such as terminals and some chat apps) don't tell Windows where their links are. Only there, the magnet
+    briefly looks at a small strip of the screen around the pointer, in memory, to find web links. That picture is
+    thrown away at once and is never saved or sent.</li>
+  <li>Which websites or programs you use, your name, or your account.</li>
+</ul>
+<p>The word fixer's small language model runs on your computer and never uses the internet.</p>
+
+<h2>Reports: what is sent, and only when you choose</h2>
+<p>There are two kinds of report. Neither one ever contains what you typed, pictures of your screen, window titles,
+or which websites and programs you use.</p>
+
+<h3>1. Problem reports (you send these yourself)</h3>
+<p>Sent only when you press <strong>Report a problem</strong> and then <strong>Send</strong>. What goes:</p>
+<ul>
+  <li>What you write about the problem or idea.</li>
+  <li>Basic facts about the setup: the date, the Windows version and StediClick's settings.</li>
+  <li>Movement measurements: the numbers about shake, clicks and key timing described above.</li>
+  <li>A screenshot, but only if you add one yourself.</li>
+</ul>
+<p>"What else is sent" shows everything before you send. A problem report is anonymous unless you add your email
+address so we can answer you.</p>
+
+<h3>2. Daily tuning reports (alpha testers, only if you agree)</h3>
+<p>During alpha testing, StediClick asks once, at setup, whether it may send a short tuning report each night. These
+reports show us how well StediClick is adjusting to each person's hands, so we can improve it. If you say no, nothing changes and every feature still works. You can turn it off at any time in
+the control panel. What would go:</p>
+<ul>
+  <li>Movement measurements for the day: the same kind of numbers as above.</li>
+  <li>What StediClick adjusted on its own, and the results of tests you ran.</li>
+  <li>StediClick's settings and its own error messages, the StediClick version and the Windows version.</li>
+</ul>
+<p>A daily tuning report carries a random code instead of your name, so different days can be compared without knowing who
+sent them.</p>
+
+<h3>Changing your mind: how to stop reports</h3>
+<ul>
+  <li><strong>Daily tuning reports:</strong> open StediClick's control panel (click its button on the taskbar) and
+    turn off <strong>Send daily tuning report</strong>. Nothing more is sent from that moment, and everything else
+    keeps working. You can turn it back on there whenever you like.</li>
+  <li><strong>Problem reports:</strong> these are never sent unless you press Send, so there is nothing to switch off.
+    To stop StediClick remembering your email address for reports, empty the "Email me the answer" box.</li>
+  <li><strong>Reports already sent:</strong> email <a href="mailto:stediclick@stedisuite.com">stediclick@stedisuite.com</a>
+    and we'll delete them.</li>
+  <li><strong>Everything at once:</strong> quitting or uninstalling StediClick stops all reports and the update check.</li>
+</ul>
+
+<h3>Where reports are stored</h3>
+<ul>
+  <li><strong>StediSuite's private email account</strong> (Gmail), where each report arrives, with a copy in the
+    developer's own email.</li>
+  <li><strong>A private project on GitHub</strong>, where each report is filed so the problem can be tracked and fixed.</li>
+</ul>
+<p>Only the developer can see either one. Your email address, if you give one, is kept only in StediSuite's
+private account and is never put on GitHub.</p>
+<p>A copy of every problem report you send is also saved on your own computer, in Documents\StediClick reports.
+That copy is yours to keep or delete.</p>
+
+<h3>Who reads them</h3>
+<p>The developer, and an AI assistant (Claude, made by Anthropic) that helps find what went wrong and suggest a fix:
+for problem reports, to work out the cause; for daily tuning reports, to spot patterns such as settings that aren't
+working well. It sees only what is listed above, never your email address.</p>
+
+<h3>When reports are deleted</h3>
+<ul>
+  <li><strong>Every report is deleted 30 days after it arrives</strong>, from all the places listed above.</li>
+  <li>Sometimes a report is worth keeping longer for further testing. We only do that if we ask you about that
+    specific report and you say yes. If we can't ask you (for example, you didn't leave an email address), it is
+    deleted after 30 days like the rest.</li>
+  <li>To have your reports deleted sooner, email <a href="mailto:stediclick@stedisuite.com">stediclick@stedisuite.com</a>.</li>
+</ul>
+
+<h2>The only other internet use: update checks</h2>
+<p>Once a day StediClick checks its public downloads page on GitHub for a new version. Like opening a web page, this
+sends nothing about you, your mouse or your typing.</p>
+
+<h2>Is it signed?</h2>
+<ul>
+  <li><strong>The installer is not signed yet.</strong> A Microsoft code-signing certificate costs a few hundred dollars
+    a year, so during testing Windows may say "Windows protected your PC". Click "More info" and then "Run anyway".
+    We'll sign it before the public release.</li>
+  <li><strong>Updates are signed</strong> with StediClick's own key, and StediClick checks the signature before
+    installing anything, so nobody else can send you a program through it.</li>
+</ul>
+
+<h2>Which Windows, and screen readers</h2>
+<p>Windows 10 and Windows 11. StediClick hasn't been tested with screen readers (NVDA, JAWS, Narrator) or other
+accessibility tools yet. If you use one, we'd love to hear how they get along.</p>
+
+<h2>Removing it</h2>
+<p>Settings &gt; Apps &gt; Installed apps &gt; StediClick &gt; Uninstall. Your mouse and keyboard go straight back to
+normal. To remove your records too, delete the <code>%APPDATA%\StediClick</code> folder.</p>
+
+<h2>Questions</h2>
+<p>Email <a href="mailto:stediclick@stedisuite.com">stediclick@stedisuite.com</a>.</p>
+</main>
+</body>
+</html>
