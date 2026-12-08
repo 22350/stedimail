@@ -24,11 +24,18 @@ async function eraseApi(path, { method = 'POST', body } = {}) {
   return res.status === 204 ? null : res.json().catch(() => null);
 }
 const LABEL_PREFIX = 'Board/';
-const COLOR_PREFIX = 'Board/Color/';
+// StediMail's working labels (colors, snoozes, nests, card labels, clean-up runs) all live, hidden, in one
+// Gmail folder, so Gmail's own label list shows one folder instead of dozens of lines (Paul, 2026-12-07).
+// Gmail only nests "A/B" under A when a label A exists, so the folder and its sub-folders are real labels too.
+// Before that they were Board/Color/… and Mailboard/…: tidyWorkLabels() renames those once (a rename keeps
+// the label on every email), and adoptOldName() keeps reading the old names meanwhile.
+const WORK_FOLDER = 'StediSuite';
+const WORK_FOLDERS = ['StediSuite', 'StediSuite/Color', 'StediSuite/CardLabel', 'StediSuite/Cleanup', 'StediSuite/Nest', 'StediSuite/Snooze'];
+const COLOR_PREFIX = 'StediSuite/Color/';
+const OLD_COLOR_PREFIX = 'Board/Color/';
 // Mailboard's own snooze (Gmail's API can't snooze): a hidden label holds the wake time in UTC, e.g.
-// Mailboard/Snooze/20261103-1700Z. Mailboard wakes due ones when it loads; the optional Apps Script
-// helper (Settings) wakes them on time even when Mailboard is closed.
-const SNOOZE_PREFIX = 'Mailboard/Snooze/';
+// StediSuite/Snooze/20261103-1700Z. Mailboard wakes due ones when it loads.
+const SNOOZE_PREFIX = 'StediSuite/Snooze/';
 // Plus one visible label on every Mailboard-snoozed email, so they're easy to find in Gmail's sidebar
 // (Gmail's own Snoozed folder can't be used by apps). Removed again when the email wakes.
 const SNOOZE_FLAG = 'Mailboard Snoozed';
@@ -127,6 +134,8 @@ const state = {
   tokenExp: 0,
   me: store.get('email', ''),
   labelIds: {},        // column name -> Gmail label id
+  workFolders: new Set(),   // which of WORK_FOLDERS Gmail has (filled by tidyWorkLabels)
+  boardNotes: null,    // { nests: {thread: parent thread}, cards: {thread: text} } from the Drive file; null = kept in labels
   colorIds: {},        // color name -> Gmail label id (created on first use)
   nestLabels: new Map(), // parent thread id -> id of its hidden nesting label
   nestParents: new Map(), // hidden nesting label id -> parent thread id
@@ -293,7 +302,7 @@ async function mapLimit(items, limit, fn) {
 const USUAL_ORDER = ['To Do', 'Waiting', 'Done'];
 async function adoptColumns() {
   const { labels = [] } = await api('/labels');
-  const board = labels.filter((l) => l.name.startsWith(LABEL_PREFIX) && !l.name.startsWith(COLOR_PREFIX)
+  const board = labels.filter((l) => l.name.startsWith(LABEL_PREFIX) && !l.name.startsWith(OLD_COLOR_PREFIX)
     && l.name.length > LABEL_PREFIX.length && !l.name.slice(LABEL_PREFIX.length).includes('/'));
   // Empty labels aren't columns worth bringing back: leftovers like the first version's To Do / Waiting /
   // Done, or another person's columns once added to this Gmail by mistake. They stay offered under +.
@@ -314,8 +323,7 @@ async function adoptColumns() {
 
 // The person's own labels that could be columns (not Gmail's system labels or StediMail's own).
 function ownLabelChoices(labels) {
-  return labels.filter((l) => l.type === 'user' && !l.name.startsWith(LABEL_PREFIX) && !l.name.startsWith('Mailboard/')
-      && l.name !== 'Mailboard' && l.name !== SNOOZE_FLAG)
+  return labels.filter((l) => l.type === 'user' && !l.name.startsWith(LABEL_PREFIX) && !isWorkLabel(l))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
@@ -355,8 +363,187 @@ function showLabelPicker(labels) {
   dlg.showModal();
 }
 
+// StediMail's own hidden labels, old names included. A label of the person's own that happens to be called
+// "StediSuite" is not one of them: ours is hidden.
+const WORK_PREFIXES = [COLOR_PREFIX, 'StediSuite/CardLabel/', 'StediSuite/Cleanup/', 'StediSuite/Nest/', SNOOZE_PREFIX];
+function isWorkLabel(l) {
+  const n = l.name;
+  if (n === SNOOZE_FLAG || n === 'StediSuite/Nested' || n.startsWith(OLD_COLOR_PREFIX) || n.startsWith('Mailboard/') || n === 'Mailboard') return true;
+  if (WORK_PREFIXES.some((p) => n.startsWith(p))) return true;
+  return WORK_FOLDERS.includes(n) && l.labelListVisibility === 'labelHide';
+}
+
+// The new name for one of StediMail's labels under its old name, or null.
+function newWorkName(name) {
+  if (name.startsWith(OLD_COLOR_PREFIX)) return COLOR_PREFIX + name.slice(OLD_COLOR_PREFIX.length);
+  if (name === 'Mailboard/Nested') return 'StediSuite/Nested';
+  const m = /^Mailboard\/CardLabel\/([^/]+)\/([^/]+)$/.exec(name);
+  if (m) return `StediSuite/CardLabel/${m[1]}.${m[2]}`;
+  for (const k of ['Cleanup', 'Nest', 'Snooze']) if (name.startsWith(`Mailboard/${k}/`)) return `StediSuite/${k}/` + name.slice(`Mailboard/${k}/`.length);
+  return null;
+}
+
+// Gmail empties Trash and Spam 30 days after mail goes in, so a clean-up run's label is empty after that and
+// Restore all has nothing to bring back (Paul, 2026-12-07: remove them then). Deleting a label never moves mail.
+const CLEANUP_LABEL_DAYS = 31;
+function cleanupLabelDate(name) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2})$/.exec(name.slice(CLEANUP_PREFIX.length));
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+}
+
+// Makes the folder (and sub-folder) a new working label goes in, if Gmail doesn't have them yet.
+async function ensureWorkFolder(name) {
+  const need = WORK_FOLDERS.filter((f) => name.startsWith(f + '/') && !state.workFolders.has(f));
+  for (const f of need) {
+    try { await api('/labels', { method: 'POST', body: { name: f, labelListVisibility: 'labelHide', messageListVisibility: 'hide' } }); }
+    catch (e) { if (e instanceof AuthError) throw e; }   // already there (made elsewhere): fine
+    state.workFolders.add(f);
+  }
+}
+
+// Moves StediMail's labels into the hidden StediSuite folder (once; later loads find nothing to do) and drops
+// clean-up labels past Gmail's 30 days. Changes `labels` in place. Only ever renames, adds or removes
+// StediMail's own hidden labels; a failure leaves things as they were for the next load to try again.
+async function tidyWorkLabels(labels) {
+  const byName = new Map(labels.map((l) => [l.name, l]));
+  const hidden = { labelListVisibility: 'labelHide', messageListVisibility: 'hide' };
+  const has = (n) => labels.some((l) => newWorkName(l.name)?.startsWith(n + '/') || l.name.startsWith(n + '/'));
+  // The folder, and a sub-folder only once something goes in it.
+  for (const f of WORK_FOLDERS) {
+    if (byName.has(f) || (f !== WORK_FOLDER && !has(f))) continue;
+    try { const made = await api('/labels', { method: 'POST', body: { name: f, ...hidden } }); labels.push(made); byName.set(f, made); }
+    catch (e) { if (e instanceof AuthError) throw e; }
+  }
+  for (const l of labels.slice()) {
+    const to = newWorkName(l.name);
+    if (!to) continue;
+    try {
+      const there = byName.get(to);
+      if (!there) {
+        await api(`/labels/${l.id}`, { method: 'PATCH', body: { name: to } });
+        byName.delete(l.name); l.name = to; byName.set(to, l);
+        continue;
+      }
+      // Both names exist (an older StediMail made the old one again): move its mail onto the new one first.
+      const ids = await labelMessageIds(l.id);
+      for (let i = 0; i < ids.length; i += 1000) {
+        await api('/messages/batchModify', { method: 'POST', body: { ids: ids.slice(i, i + 1000), addLabelIds: [there.id], removeLabelIds: [l.id] } });
+      }
+      if ((await labelMessageIds(l.id)).length) continue;
+      await api(`/labels/${l.id}`, { method: 'DELETE' });
+      labels.splice(labels.indexOf(l), 1); byName.delete(l.name);
+    } catch (e) { if (e instanceof AuthError) throw e; }
+  }
+  state.workFolders = new Set(WORK_FOLDERS.filter((f) => byName.has(f)));
+  const old = Date.now() - CLEANUP_LABEL_DAYS * 86400000;
+  for (const l of labels.slice()) {
+    const at = l.name.startsWith(CLEANUP_PREFIX) && cleanupLabelDate(l.name);
+    if (!at || at.getTime() > old) continue;
+    try {
+      await api(`/labels/${l.id}`, { method: 'DELETE' });
+      labels.splice(labels.indexOf(l), 1);
+      store.set('cleanupRuns', cleanupRuns().filter((r) => r.id !== l.id));
+    } catch (e) { if (e instanceof AuthError) throw e; }
+  }
+}
+
+// ---------- board notes (Drive) ----------
+// Who is nested under whom, and the labels typed on cards, are kept in a small hidden file in StediMail's own
+// area of the person's Google Drive (the same drive.appdata area as the setup backup and tasks), not as one
+// Gmail label each: those filled Gmail's label list with lines nobody understood (Paul, 2026-12-07). Without
+// that Drive permission they stay in labels as before. The email still carries the one Nested flag, so a
+// nest's emails are loaded however old they are.
+const BOARD_FILE = 'stedisuite-board.json';
+const boardFile = { id: null, chain: Promise.resolve() };
+
+async function boardFileId() {
+  if (boardFile.id) return boardFile.id;
+  const q = encodeURIComponent(`name='${BOARD_FILE}'`);
+  const { files = [] } = await (await tasksFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)`)).json();
+  boardFile.id = files[0]?.id || null;
+  return boardFile.id;
+}
+
+async function readBoardNotes() {
+  const id = await boardFileId();
+  if (!id) return { nests: {}, cards: {} };
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers: { Authorization: 'Bearer ' + await tasksSignIn() } });
+  if (res.status === 404) { boardFile.id = null; return { nests: {}, cards: {} }; }
+  if (!res.ok) throw await driveError(res);
+  const n = await res.json();
+  return { nests: n.nests || {}, cards: n.cards || {} };
+}
+
+async function writeBoardNotes(n) {
+  const body = JSON.stringify({ version: 1, savedAt: new Date().toISOString(), nests: n.nests, cards: n.cards });
+  let id = await boardFileId();
+  if (id) {
+    const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,
+      { method: 'PATCH', headers: { Authorization: 'Bearer ' + await tasksSignIn(), 'Content-Type': 'application/json' }, body });
+    if (res.status === 404) { boardFile.id = id = null; } else if (!res.ok) throw await driveError(res);
+  }
+  if (!id) {
+    const form = new FormData();
+    form.append('meta', new Blob([JSON.stringify({ name: BOARD_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
+    form.append('file', new Blob([body], { type: 'application/json' }));
+    boardFile.id = (await (await tasksFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+      { method: 'POST', body: form })).json()).id;
+  }
+}
+
+// One change at a time, each on the newest copy, so another computer's changes aren't written over.
+function saveBoardNotes(change) {
+  const run = boardFile.chain.then(async () => { const n = await readBoardNotes(); change(n); await writeBoardNotes(n); });
+  boardFile.chain = run.catch(() => {});
+  return run;
+}
+
+// Reads the file at each load. Card labels and nest labels still in Gmail (from before, or from an older
+// StediMail) are copied into it, and only once the file has them are those hidden labels removed.
+async function syncBoardNotes(labels) {
+  if (!tasksTokenReady()) { state.boardNotes = null; return; }
+  let notes;
+  try { notes = await readBoardNotes(); } catch (e) { if (e instanceof AuthError) throw e; state.boardNotes = null; return; }
+  const cardLabs = [], nestLabs = [], found = { nests: {}, cards: {} };
+  for (const l of labels) {
+    if (l.name.startsWith(CARD_LABEL_PREFIX)) {
+      const [threadId, code] = l.name.slice(CARD_LABEL_PREFIX.length).split(/[./]/);
+      try { found.cards[threadId] = decodeCardLabel(code); cardLabs.push(l); } catch {}
+    } else if (l.name.startsWith(NEST_PREFIX)) {
+      try {
+        const r = await api('/threads?' + new URLSearchParams({ maxResults: '500', labelIds: l.id }));
+        for (const t of r.threads || []) found.nests[t.id] = l.name.slice(NEST_PREFIX.length);
+        nestLabs.push(l);
+      } catch (e) { if (e instanceof AuthError) throw e; }
+    }
+  }
+  if (cardLabs.length || nestLabs.length) {
+    try {
+      await saveBoardNotes((n) => { Object.assign(n.nests, found.nests); Object.assign(n.cards, found.cards); });
+      notes = await readBoardNotes();
+      const kept = Object.entries(found.nests).every(([k, v]) => notes.nests[k] === v)
+        && Object.entries(found.cards).every(([k, v]) => notes.cards[k] === v);
+      if (kept) {
+        for (const l of [...cardLabs, ...nestLabs]) {
+          try { await api(`/labels/${l.id}`, { method: 'DELETE' }); labels.splice(labels.indexOf(l), 1); }
+          catch (e) { if (e instanceof AuthError) throw e; }
+        }
+        for (const f of ['StediSuite/CardLabel', 'StediSuite/Nest']) {
+          const lab = labels.find((l) => l.name === f && l.labelListVisibility === 'labelHide');
+          if (!lab || labels.some((l) => l.name.startsWith(f + '/'))) continue;
+          try { await api(`/labels/${lab.id}`, { method: 'DELETE' }); labels.splice(labels.indexOf(lab), 1); state.workFolders.delete(f); }
+          catch (e) { if (e instanceof AuthError) throw e; }
+        }
+      }
+    } catch (e) { if (e instanceof AuthError) throw e; state.boardNotes = null; return; }
+  }
+  state.boardNotes = notes;
+}
+
 async function ensureLabels(cols) {
   const { labels = [] } = await api('/labels');
+  await tidyWorkLabels(labels);
+  await syncBoardNotes(labels);
   const byName = Object.fromEntries(labels.map((l) => [l.name, l.id]));
   for (const c of COLORS) if (byName[COLOR_PREFIX + c.name]) state.colorIds[c.name] = byName[COLOR_PREFIX + c.name];
   state.snoozeLabels = labels.filter((l) => l.name.startsWith(SNOOZE_PREFIX))
@@ -371,9 +558,10 @@ async function ensureLabels(cols) {
   }
   state.nestFlagId = labels.find((l) => l.name === NEST_FLAG)?.id || null;
   const cardLabels = new Map();
+  if (state.boardNotes) for (const [threadId, text] of Object.entries(state.boardNotes.cards)) cardLabels.set(threadId, { id: null, text });
   for (const l of labels) {
-    if (!l.name.startsWith(CARD_LABEL_PREFIX)) continue;
-    const [threadId, code] = l.name.slice(CARD_LABEL_PREFIX.length).split('/');
+    if (state.boardNotes || !l.name.startsWith(CARD_LABEL_PREFIX)) continue;
+    const [threadId, code] = l.name.slice(CARD_LABEL_PREFIX.length).split(/[./]/);
     try { cardLabels.set(threadId, { id: l.id, text: decodeCardLabel(code) }); } catch {}
   }
   state.cardLabelSaves.forEach((saving, id) => { if (saving) cardLabels.set(id, saving); else cardLabels.delete(id); });
@@ -381,12 +569,12 @@ async function ensureLabels(cols) {
   state.allUserLabels = ownLabelChoices(labels);
   // StediMail's spare column labels (Board/<name> that isn't a column now), for the + suggestions.
   const inUse = new Set(cols.filter((c) => !c.inbox).map((c) => labelNameOf(c.name)));
-  state.spareBoardLabels = labels.filter((l) => l.name.startsWith(LABEL_PREFIX) && !l.name.startsWith(COLOR_PREFIX)
+  state.spareBoardLabels = labels.filter((l) => l.name.startsWith(LABEL_PREFIX) && !l.name.startsWith(OLD_COLOR_PREFIX)
       && !inUse.has(l.name) && !l.name.slice(LABEL_PREFIX.length).includes('/'))
     .map((l) => l.name.slice(LABEL_PREFIX.length));
   // The sidebar lists every label like Gmail does, column labels (Board/…) included.
   state.userLabels = labels
-    .filter((l) => l.type === 'user' && !l.name.startsWith(COLOR_PREFIX) && !l.name.startsWith('Mailboard/') && l.name !== 'Mailboard' && l.name !== SNOOZE_FLAG)
+    .filter((l) => l.type === 'user' && !isWorkLabel(l))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   for (const col of cols) {
     if (col.inbox) continue;
@@ -460,7 +648,7 @@ async function snoozeThread(id, date) {
     const name = snoozeName(date);
     let lab = state.snoozeLabels.find((l) => l.name === name);
     if (!lab) {
-      const made = await api('/labels', { method: 'POST', body: { name, labelListVisibility: 'labelHide', messageListVisibility: 'hide' } });
+      const made = await hiddenLabel(name);
       lab = { id: made.id, name, due: snoozeDue(name) };
       state.snoozeLabels.push(lab);
       state.snoozeIds.add(lab.id);
@@ -684,18 +872,23 @@ function pickDateRange(col) {
 // snoozed threads carry one naming their wake time. Labels survive reloads and work on other computers.
 // A nest only shows when both emails are in the same column; otherwise the email just stands alone, and
 // comes back under its parent if they meet again (e.g. Undo after deleting the parent).
-const NEST_PREFIX = 'Mailboard/Nest/';
-const NEST_FLAG = 'Mailboard/Nested';
+const NEST_PREFIX = 'StediSuite/Nest/';
+const NEST_FLAG = 'StediSuite/Nested';
 // A card's own label, typed in the strip above its sender. Its text and thread are both in the name of a
 // hidden Gmail label, so it follows Paul to other computers; the label is never put on the email itself.
-const CARD_LABEL_PREFIX = 'Mailboard/CardLabel/';
+// Named StediSuite/CardLabel/<thread>.<text>: a "/" there would need a sub-folder per card for Gmail to nest it.
+const CARD_LABEL_PREFIX = 'StediSuite/CardLabel/';
 const encodeCardLabel = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const decodeCardLabel = (code) => new TextDecoder().decode(b64urlBytes(code));
 const NEST_COLLAPSED = store.get('nestCollapsed', {});
-const hiddenLabel = (name) => api('/labels', { method: 'POST', body: { name, labelListVisibility: 'labelHide', messageListVisibility: 'hide' } });
+const hiddenLabel = async (name) => { await ensureWorkFolder(name); return api('/labels', { method: 'POST', body: { name, labelListVisibility: 'labelHide', messageListVisibility: 'hide' } }); };
 const nestLabelIdsOn = (t) => [...t.labels].filter((l) => state.nestParents.has(l));
-const savedParentOf = (t) => { const l = nestLabelIdsOn(t)[0]; return l ? state.nestParents.get(l) : null; };
+const savedParentOf = (t) => {
+  if (!t) return null;
+  if (state.boardNotes) return state.boardNotes.nests[t.id] || null;
+  const l = nestLabelIdsOn(t)[0]; return l ? state.nestParents.get(l) : null;
+};
 
 function arrangeNests(cols) {
   state.nestOf = new Map(); state.nestKids = new Map();
@@ -730,8 +923,11 @@ async function setNest(id, parentId) {
   const t = state.threads.get(id);
   if (!t) return;
   const oldParent = savedParentOf(t);
-  const add = [], remove = nestLabelIdsOn(t);
-  if (parentId) {
+  const add = [], remove = state.boardNotes ? [] : nestLabelIdsOn(t);
+  if (parentId && state.boardNotes) {
+    if (!state.nestFlagId) state.nestFlagId = (await hiddenLabel(NEST_FLAG)).id;
+    add.push(state.nestFlagId);
+  } else if (parentId) {
     let lab = state.nestLabels.get(parentId);
     if (!lab) {
       lab = (await hiddenLabel(NEST_PREFIX + parentId)).id;
@@ -744,16 +940,30 @@ async function setNest(id, parentId) {
     && ![...state.threads.values()].some((x) => savedParentOf(x) === id)) {
     remove.push(state.nestFlagId);
   }
+  let notes = null;
+  if (state.boardNotes) {     // who is under whom is in the Drive file; the email only carries the Nested flag
+    if (parentId) state.boardNotes.nests[id] = parentId; else delete state.boardNotes.nests[id];
+    if (!parentId && state.nestFlagId && t.labels.has(state.nestFlagId) && !remove.includes(state.nestFlagId)
+      && ![...state.threads.values()].some((x) => savedParentOf(x) === id)) remove.push(state.nestFlagId);
+    notes = saveBoardNotes((n) => { if (parentId) n.nests[id] = parentId; else delete n.nests[id]; });
+  }
   add.forEach((l) => t.labels.add(l));
   remove.forEach((l) => t.labels.delete(l));
-  const calls = [api(`/threads/${id}/modify`, { method: 'POST', body: { addLabelIds: add, removeLabelIds: remove } })];
+  // Gmail refuses a change with nothing in it (taking an email out of a nest may only touch the Drive file).
+  const calls = add.length || remove.length ? [api(`/threads/${id}/modify`, { method: 'POST', body: { addLabelIds: add, removeLabelIds: remove } })] : [];
+  if (notes) calls.push(notes);
   const parent = parentId && state.threads.get(parentId);
   if (parent && !parent.labels.has(state.nestFlagId)) {
     parent.labels.add(state.nestFlagId);
     calls.push(api(`/threads/${parentId}/modify`, { method: 'POST', body: { addLabelIds: [state.nestFlagId], removeLabelIds: [] } }));
   }
   // Nobody left under the old parent: its label and flag have no more use.
-  if (oldParent && oldParent !== parentId && ![...state.threads.values()].some((x) => savedParentOf(x) === oldParent)) {
+  if (state.boardNotes && oldParent && oldParent !== parentId && ![...state.threads.values()].some((x) => savedParentOf(x) === oldParent)) {
+    const was = state.threads.get(oldParent);
+    if (was && state.nestFlagId && !savedParentOf(was) && was.labels.delete(state.nestFlagId)) {
+      calls.push(api(`/threads/${oldParent}/modify`, { method: 'POST', body: { addLabelIds: [], removeLabelIds: [state.nestFlagId] } }));
+    }
+  } else if (oldParent && oldParent !== parentId && ![...state.threads.values()].some((x) => savedParentOf(x) === oldParent)) {
     const lab = state.nestLabels.get(oldParent);
     state.nestLabels.delete(oldParent); state.nestParents.delete(lab);
     const was = state.threads.get(oldParent);
@@ -853,7 +1063,8 @@ function loadThreadCache() {
 // so the board drawn from the saved copy fills every column, not just the Inbox (Paul, 2026-12-02).
 function saveLabelCache() {
   store.set('labelCache', { labelIds: state.labelIds, colorIds: state.colorIds, snoozeIds: [...(state.snoozeIds || [])],
-    snoozeLabels: state.snoozeLabels || [], nestLabels: [...(state.nestLabels || new Map())], nestFlagId: state.nestFlagId || null });
+    snoozeLabels: state.snoozeLabels || [], nestLabels: [...(state.nestLabels || new Map())], nestFlagId: state.nestFlagId || null,
+    boardNotes: state.boardNotes || null });
 }
 function loadLabelCache() {
   const c = store.get('labelCache', null);
@@ -865,6 +1076,8 @@ function loadLabelCache() {
   state.nestLabels = new Map(c.nestLabels);
   state.nestParents = new Map(c.nestLabels.map(([name, id]) => [id, name]));
   state.nestFlagId = c.nestFlagId;
+  state.boardNotes = c.boardNotes || null;
+  if (state.boardNotes) state.cardLabels = new Map(Object.entries(state.boardNotes.cards).map(([k, text]) => [k, { id: null, text }]));
   return true;
 }
 // Draw the board from the saved copy straight away, then bring it up to date from Gmail: coming back from
@@ -2108,6 +2321,7 @@ async function colorLabelId(color) {
   if (state.colorIds[color.name]) return state.colorIds[color.name];
   const name = COLOR_PREFIX + color.name;
   const base = { name, labelListVisibility: 'labelHide', messageListVisibility: 'show' };
+  await ensureWorkFolder(name);
   let made;
   try {
     made = await api('/labels', { method: 'POST', body: { ...base, color: { backgroundColor: color.bg, textColor: '#ffffff' } } });
@@ -3633,15 +3847,20 @@ function showCardLabel(id) {
 async function saveCardLabel(id, text) {
   const old = state.cardLabels.get(id);
   if ((old?.text || '') === text) return;
-  const name = `${CARD_LABEL_PREFIX}${id}/${encodeCardLabel(text)}`;
+  const name = `${CARD_LABEL_PREFIX}${id}.${encodeCardLabel(text)}`;
   if (name.length > 225) { toast('That label is too long'); showCardLabel(id); return; }   // Gmail's limit
   const saving = text ? { id: null, text } : null;
   state.cardLabelSaves.set(id, saving);
   if (saving) state.cardLabels.set(id, saving); else state.cardLabels.delete(id);
   showCardLabel(id);
   try {
-    if (saving) saving.id = (await hiddenLabel(name)).id;
-    if (old?.id) await api(`/labels/${old.id}`, { method: 'DELETE' }).catch((e) => { if (!saving) throw e; });
+    if (state.boardNotes) {
+      await saveBoardNotes((n) => { if (text) n.cards[id] = text; else delete n.cards[id]; });
+      if (text) state.boardNotes.cards[id] = text; else delete state.boardNotes.cards[id];
+    } else {
+      if (saving) saving.id = (await hiddenLabel(name)).id;
+      if (old?.id) await api(`/labels/${old.id}`, { method: 'DELETE' }).catch((e) => { if (!saving) throw e; });
+    }
   } catch (e) {
     if (old) state.cardLabels.set(id, old); else state.cardLabels.delete(id);
     showCardLabel(id);
@@ -8954,7 +9173,7 @@ function watchForUpdates() {
 // Made more thorough 2026-11-13 (Paul): his scan of 25,503 emails found 5 senders, mostly because Gmail
 // marks lots of bulk mail Important and one starred email kept a whole sender out.
 // Moved mail gets a hidden label per run, so "Restore all" brings back exactly that run, even later.
-const CLEANUP_PREFIX = 'Mailboard/Cleanup/';
+const CLEANUP_PREFIX = 'StediSuite/Cleanup/';
 const CLEANUP_RECENT_DAYS = 7;
 const CLEANUP_KEEP_DAYS = 14;          // bulk mail marked Important, and a no-reply contact's mail: kept this long
 const CLEANUP_OLD_DAYS = 90;
