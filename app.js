@@ -8246,6 +8246,11 @@ function openTaskDialog(opts = {}) {
       insertTaskByDate({ id: crypto.randomUUID(), ...fields, project: proj, col, added: Date.now(), ...(inMailBox.checked ? {} : { hideInMail: true }) });
       saveTasks(`Added “${name}”`);
       taskToast(`Added “${name}” to ${proj}`);
+      // A new task offers a to-do list in StediNote (Paul, 2026-12-10), unless it was made from one.
+      // Only in the extension, where StediNote is.
+      if (!opts.fromList && window.stediMakeList)
+        askConfirm(`Make a to-do list for “${name}” in StediNote?`, 'Make a list', { cancelLabel: 'No', danger: false })
+          .then((yes) => { if (yes) window.stediMakeList(name); });
     }
     if (a != null && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
     if (tasks.open) renderTasks(); else render();
