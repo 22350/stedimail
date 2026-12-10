@@ -8191,12 +8191,14 @@ function openTaskDialog(opts = {}) {
   const dlg = el('dialog', { class: 'ask task-edit', 'aria-label': editing ? 'Edit task' : 'New task' }, [
     el('h2', {}, editing ? 'Task' : 'New task'),
     el('label', {}, ['What is the task?', title]),
+    // From a StediNote list: the project right away, so it's chosen, not taken as General (Paul, 2026-12-10)
+    project && opts.fromList ? el('label', {}, ['Project', project]) : null,
     el('div', { class: 'field' }, [el('span', {}, 'Outline'), el('div', { class: 'outline-wrap' }, [notes, textDictation(notes)]), outlineLinks]),
     el('div', { class: 'field' }, [el('span', {}, 'People'), peopleBox]),
     // Empty means no due date; no button needed for it (Paul, 2026-11-08).
     el('div', { class: 'field' }, [el('span', {}, 'When (leave empty for no due date)'), el('div', { class: 'color-row' }, [due, time])]),
     el('label', {}, ['Alarm', alarm]),
-    project ? el('label', {}, ['Project', project]) : null,
+    project && !opts.fromList ? el('label', {}, ['Project', project]) : null,
     editing ? el('div', { class: 'field' }, [el('span', {}, 'Start (for the Timeline)'), start]) : null,
     inMailRow,
     msg,
@@ -8224,7 +8226,8 @@ function openTaskDialog(opts = {}) {
   const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   dlg.addEventListener('pointerdown', (e) => { downOutside = e.target === dlg && outside(e); });
   dlg.addEventListener('click', (e) => { if (downOutside && e.target === dlg && outside(e)) leave(); downOutside = false; });
-  title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveDefault(); } });
+  const openedAt = Date.now();   // an Enter meant for the box before (or a repeated key) doesn't save it at once
+  title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (Date.now() - openedAt > 1000) saveDefault(); } });
   save.addEventListener('click', () => {
     if (!editing && !saveBoard.hidden) inMailBox.checked = !boardOnly;   // which Add button was pressed
     const name = title.value.trim();
@@ -8284,7 +8287,7 @@ function openTaskDialog(opts = {}) {
   document.body.append(dlg);
   attachContactSuggest(people);
   dlg.showModal();
-  title.focus();
+  if (project && opts.fromList) project.focus(); else title.focus();
 }
 const editTask = (id) => openTaskDialog({ id });
 
