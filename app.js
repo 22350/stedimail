@@ -8243,14 +8243,17 @@ function openTaskDialog(opts = {}) {
       if ((d.hidden || []).includes(proj)) d.hidden = d.hidden.filter((x) => x !== proj);   // its button comes back
       const p = taskProject(proj);
       const col = p.columns.includes(opts.col) ? opts.col : p.columns[0];
-      insertTaskByDate({ id: crypto.randomUUID(), ...fields, project: proj, col, added: Date.now(), ...(inMailBox.checked ? {} : { hideInMail: true }) });
+      // list: the StediNote to-do list it goes with, by title (Paul, 2026-12-10: deleting one offers the other)
+      const added = { id: crypto.randomUUID(), ...fields, project: proj, col, added: Date.now(), ...(inMailBox.checked ? {} : { hideInMail: true }),
+        ...(opts.fromList ? { list: opts.title } : {}) };
+      insertTaskByDate(added);
       saveTasks(`Added “${name}”`);
       taskToast(`Added “${name}” to ${proj}`);
       // A new task offers a to-do list in StediNote (Paul, 2026-12-10), unless it was made from one.
       // Only in the extension, where StediNote is.
       if (!opts.fromList && window.stediMakeList)
         askConfirm(`Make a to-do list for “${name}” in StediNote?`, 'Make a list', { cancelLabel: 'No', danger: false })
-          .then((yes) => { if (yes) window.stediMakeList(name); });
+          .then((yes) => { if (!yes) return; added.list = name; saveTasks(`Linked “${name}” to a to-do list`); window.stediMakeList(name); });
     }
     if (a != null && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
     if (tasks.open) renderTasks(); else render();
@@ -8261,6 +8264,7 @@ function openTaskDialog(opts = {}) {
     const items = tasksData().items;
     items.splice(items.indexOf(editing), 1);
     saveTasks(`Deleted: ${editing.title}`);
+    offerDeleteList(editing);
     if (tasks.open) renderTasks(); else render();
     taskToast(`Deleted: ${editing.title}`);
   });
@@ -8336,14 +8340,30 @@ async function askDeleteTask(id) {
   }
 }
 
-function deleteTask(id) {
+function deleteTask(id, quiet = false) {
   const items = tasksData().items;
   const t = findTask(id);
   items.splice(items.indexOf(t), 1);
   saveTasks(`Deleted: ${t.title}`);
   if (tasks.open) renderTasks(); else render();
   taskToast(`Deleted: ${t.title}`);
+  if (!quiet) offerDeleteList(t);
 }
+
+// A task and its StediNote to-do list (Paul, 2026-12-10): deleting one asks about the other. Extension only.
+function offerDeleteList(t) {
+  if (!t?.list || !window.stediDeleteList) return;
+  askConfirm(`Also delete the to-do list “${t.list}” in StediNote?`, 'Delete the list', { cancelLabel: 'Keep the list' })
+    .then((yes) => { if (yes) window.stediDeleteList(t.list); });
+}
+// StediNote's list was deleted and you said to delete its task too: no second question.
+window.stediDeleteLinkedTask = (title) => {
+  // Only with Google's copy read, or a deleted task could come back with the next sync.
+  if (!tasks.synced) { if (!window.__stediPulling && tasksTokenReady()) { window.__stediPulling = true; pullTasks().finally(() => { window.__stediPulling = false; }); } return false; }
+  const t = tasksData().items.find((x) => x.list === title) || null;
+  if (t) deleteTask(t.id, true);
+  return true;
+};
 
 // Double-click a task card to fold it to one line (and back), like minimizing a column (Paul, 2026-11-08).
 // A single click opens the task once the double-click time has passed with no second click.
