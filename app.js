@@ -8174,8 +8174,10 @@ function openTaskDialog(opts = {}) {
   const inMailRow = el('label', { class: 'check' }, [inMailBox, 'Show in the StediMail column']);
   // Adding: which project (from All projects or a mail column whose project you may want to change).
   const list = taskProjects();
-  const project = editing ? null : el('select', { 'aria-label': 'Project' }, list.map((p) =>
-    el('option', { value: p.name, selected: p.name === (opts.project || GENERAL) ? '' : null }, p.name)));
+  // From a StediNote list nothing is chosen: the list could belong anywhere (Paul, 2026-12-10).
+  const project = editing ? null : el('select', { 'aria-label': 'Project' }, [
+    ...(opts.fromList ? [el('option', { value: '', selected: '', disabled: '' }, 'Choose a project…')] : []),
+    ...list.map((p) => el('option', { value: p.name, selected: !opts.fromList && p.name === (opts.project || GENERAL) ? '' : null }, p.name))]);
   const del = editing ? el('button', { type: 'button', class: 'danger' }, 'Delete') : null;
   const cancel = el('button', { type: 'button' }, 'Cancel');
   const save = el('button', { type: 'button', class: 'primary' }, editing ? 'Save' : 'Add task');
@@ -8232,6 +8234,7 @@ function openTaskDialog(opts = {}) {
     if (!editing && !saveBoard.hidden) inMailBox.checked = !boardOnly;   // which Add button was pressed
     const name = title.value.trim();
     if (!name) { msg.textContent = 'Say what the task is.'; title.focus(); return; }
+    if (project && !project.value) { msg.textContent = 'Choose a project for it.'; project.focus(); return; }
     const a = alarm.value === '' ? null : Number(alarm.value);
     if (a != null && !due.value) { msg.textContent = 'An alarm needs a date.'; due.focus(); return; }
     const fields = { title: name, notes: notes.value.trim(), people: parsePeople(people.value), due: due.value,
