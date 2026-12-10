@@ -3017,7 +3017,7 @@ function textDictation(box) {
         box.dispatchEvent(new Event('input', { bubbles: true }));
       }
     };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') toast('Dictation needs permission to use the microphone'); else if (e.error === 'audio-capture') toast('No microphone found'); };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') micRefused(); else if (e.error === 'audio-capture') toast('No microphone found'); };
     rec.onend = () => { rec = null; on(false); };
     try { box.focus(); rec.start(); on(true); } catch (e) { rec = null; toast('Could not start dictation: ' + e.message); }
   });
@@ -4733,9 +4733,11 @@ function richEditor(placeholder, changed) {
 // "new paragraph" start a new line or paragraph, instead of typing the words out. The mark joins the word
 // before it; a sentence's first word gets a capital. afterStop: what's already there ends a sentence (or is empty).
 const SPOKEN_MARKS = [
-  [/\s*\bnew paragraph\b\s*/gi, '\n\n'], [/\s*\bnew ?line\b\s*/gi, '\n'],
-  [/\s*\bquestion mark\b/gi, '?'], [/\s*\bexclamation (?:point|mark)\b/gi, '!'],
-  [/\s*\bfull stop\b/gi, '.'],
+  // Chrome may add its own full stop or comma to what it hears ("New paragraph."): the command takes it along
+  // (Paul, 2026-12-09: "new paragraph" was typed with a stray mark, or not at all, the first time round).
+  [/[ \t]*\bnew paragraph\b[.,?!;:]*\s*/gi, '\n\n'], [/[ \t]*\bnew ?line\b[.,?!;:]*\s*/gi, '\n'],
+  [/[\s,.]*\bquestion mark\b[.,]?/gi, '?'], [/[\s,.]*\bexclamation (?:point|mark)\b[.,]?/gi, '!'],
+  [/[\s,.]*\bfull stop\b[.,]?/gi, '.'],
   // "period" is also a plain word: not after the, a, trial, grace… ("the trial period ends")
   [/\s*(?<!\b(?:the|a|an|this|that|each|per|same|one|trial|grace|waiting|time|billing|pay|notice|holiday|probation|cooling[- ]off|free|rest|test|sample)\s)\bperiod\b/gi, '.'], [/\s*\bcomma\b/gi, ','], [/\s*\bsemicolon\b/gi, ';'], [/\s*\bcolon\b/gi, ':'],
 ];
@@ -4748,6 +4750,14 @@ function spokenPunctuation(said, afterStop) {
   return t;
 }
 const endsSentence = (text) => !text.trim() || /[.?!\n]\s*$/.test(text);
+
+// Microphone refused (Paul, 2026-12-07). In the StediSuite extension's own window Chromium says no without
+// showing its permission box, so the extension (ext.js stediAskMic) opens a small ordinary window where the
+// box does show; the answer counts for StediSuite everywhere. On the website the browser asks by itself.
+function micRefused() {
+  if (window.stediAskMic) { toast('Opening a window to allow the microphone…'); window.stediAskMic(); }
+  else toast('Dictation needs permission to use the microphone');
+}
 
 function dictationTools(editor) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -4771,12 +4781,16 @@ function dictationTools(editor) {
     const after = sel.getRangeAt(0).cloneRange();
     after.selectNodeContents(editor);
     after.setStart(sel.focusNode, sel.focusOffset);
-    const gap = (side, test) => (side.toString() && !test.test(side.toString()) ? ' ' : '');
-    const said = spokenPunctuation(text, endsSentence(before.toString()));
+    // A line break counts as text here: Range.toString() leaves <br> out, which put a space at the start of
+    // the line after "new paragraph" and lost the capital after it.
+    const plain = (r) => { const f = r.cloneContents(); f.querySelectorAll('br').forEach((b) => b.replaceWith('\n')); return f.textContent; };
+    const beforeText = plain(before), afterText = plain(after);
+    const gap = (side, test) => (side && !test.test(side) ? ' ' : '');
+    const said = spokenPunctuation(text, endsSentence(beforeText));
     if (!said) return;
-    const lead = /^[.,?!;:\n]/.test(said) ? '' : gap(before, /\s$/);          // a mark or new line joins what's before
+    const lead = /^[.,?!;:\n]/.test(said) ? '' : gap(beforeText, /\s$/);      // a mark or new line joins what's before
     byVoice = true;   // this typing is the microphone's, not the person's
-    const parts = (lead + said + (/\n$/.test(said) ? '' : gap(after, /^\s/))).split(/(\n)/);
+    const parts = (lead + said + (/\n$/.test(said) ? '' : gap(afterText, /^\s/))).split(/(\n)/);
     for (const part of parts) {
       if (part === '\n') document.execCommand('insertLineBreak');
       else if (part) document.execCommand('insertText', false, part);
@@ -4799,7 +4813,7 @@ function dictationTools(editor) {
       if (!editor.isConnected) { rec?.abort(); return; }           // the reply was sent or closed
       for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) insert(e.results[i][0].transcript);
     };
-    rec.onerror = (e) => { if (problems[e.error]) toast(problems[e.error]); };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') micRefused(); else if (problems[e.error]) toast(problems[e.error]); };
     rec.onend = () => {
       rec = null;
       showListening(false);   // the big button stays, ready to go again (Paul, 2026-11-08)
@@ -4843,18 +4857,26 @@ function renderReplyBox(last, threadId, draft = null) {
     return { input, row };
   };
   const toF = field('To'), ccF = field('Cc'), bccF = field('Bcc');
+  // The subject, above who it goes to, filled in ("Re: …") and changeable (Paul, 2026-12-09). Once changed by
+  // hand, switching Reply all / Reply only / Forward leaves it as typed.
+  const subjF = field('Subject');
+  subjF.input.removeAttribute('autocomplete');
+  subjF.input.title = 'Change the subject';
+  let subjTyped = false;
+  subjF.input.addEventListener('input', () => { subjTyped = true; });
   const showCc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Cc'), showBcc = el('button', { type: 'button', class: 'reply-ccbcc' }, 'Bcc');
   const openRow = (f, b) => { f.row.hidden = false; b.hidden = true; f.input.focus(); };
   showCc.addEventListener('click', () => openRow(ccF, showCc));
   showBcc.addEventListener('click', () => openRow(bccF, showBcc));
   toF.row.append(el('span', { class: 'reply-ccbcc-wrap' }, [showCc, showBcc]));
-  const who = el('div', { class: 'reply-who' }, [toF.row, ccF.row, bccF.row]);
+  const who = el('div', { class: 'reply-who' }, [subjF.row, toF.row, ccF.row, bccF.row]);
   const fill = (to, cc, bcc = '') => {
     toF.input.value = to; ccF.input.value = cc; bccF.input.value = bcc;
     ccF.row.hidden = !cc; showCc.hidden = !!cc;
     bccF.row.hidden = !bcc; showBcc.hidden = !!bcc;
   };
-  let mode = 'all', subject = '';
+  let mode = 'all';
+  const setSubject = (v) => { if (!subjTyped) subjF.input.value = v; };
   const allBtn = el('button', { type: 'button' }, 'Reply all');
   const oneBtn = el('button', { type: 'button' }, 'Reply only');
   const fwdBtn = el('button', { type: 'button' }, 'Forward');
@@ -4866,14 +4888,14 @@ function renderReplyBox(last, threadId, draft = null) {
     fwdBtn.classList.toggle('current', m === 'fwd');
     const h = replyHeaders(last, m === 'all');
     if (m === 'fwd') {
-      subject = 'Fwd: ' + header(last, 'subject').replace(/^((re|fwd?):\s*)+/i, '');
+      setSubject('Fwd: ' + header(last, 'subject').replace(/^((re|fwd?):\s*)+/i, ''));
       if (refill) { fill('', ''); rich.addForward(last); setTimeout(() => toF.input.focus()); }
-    } else { subject = h.Subject; if (refill) fill(h.To, h.Cc); }
+    } else { setSubject(h.Subject); if (refill) fill(h.To, h.Cc); }
   };
   // The headers as they stand: the fields as typed; a reply keeps its place in the conversation.
   const headersNow = () => {
     const h = replyHeaders(last, true);
-    return { To: toF.input.value.trim(), Cc: ccF.input.value.trim(), Bcc: bccF.input.value.trim(), Subject: subject,
+    return { To: toF.input.value.trim(), Cc: ccF.input.value.trim(), Bcc: bccF.input.value.trim(), Subject: subjF.input.value,
       ...(mode === 'fwd' ? {} : { 'In-Reply-To': h['In-Reply-To'], References: h.References }) };
   };
   allBtn.addEventListener('click', () => { setMode('all'); dirty = true; });
@@ -4942,7 +4964,8 @@ function renderReplyBox(last, threadId, draft = null) {
     const dm = draft.message, fwd = /^fwd?:/i.test(header(dm, 'subject'));
     setMode(fwd ? 'fwd' : group && (!!header(dm, 'cc') || splitAddrs(header(dm, 'to')).length > 1) ? 'all' : 'one', false);
     fill(header(dm, 'to'), header(dm, 'cc'), header(dm, 'bcc'));
-    if (fwd) subject = header(dm, 'subject');
+    const saved = header(dm, 'subject');                                       // as it was saved
+    if (saved && saved !== subjF.input.value) { subjF.input.value = saved; subjTyped = true; }
   }
   for (const f of [toF, ccF, bccF]) attachContactSuggest(f.input);
   const me = {
@@ -6532,7 +6555,7 @@ function openCompose(draft = null) {
   const reader = $('#reader');
   const dictation = dictationTools(rich.editor);
   const box = el('div', { class: 'compose' }, [
-    toRow, ccBox, bccBox, subject, el('div', { class: 'reply-frame' }, [rich.editor, dictation.center]), rich.chips, rich.emojiPop,
+    toRow, ccBox, bccBox, el('div', { class: 'compose-subject' }, [subject, textDictation(subject)]), el('div', { class: 'reply-frame' }, [rich.editor, dictation.center]), rich.chips, rich.emojiPop,
     el('div', { class: 'reply-tools' }, [send, el('span', { class: 'sep' }), ...rich.formatTools, dictation.toolbar]), rich.picker,
   ]);
   // Filling in To (with its suggestions) and Subject comes first here, so those leave the big microphone in place.
@@ -8771,18 +8794,40 @@ function setupSearchSuggest() {
     const b = el('button', { type: 'button', class: 'chip', title }, label);
     b.addEventListener('mousedown', (e) => { e.preventDefault(); go(`${input.value.replace(SEARCH_PLACE, ' ').trim()} ${op}`.trim()); });
     return b;
-  }), ...QUICK_FILTERS.map(([label, op]) => {
+  }), subjectChip(), ...QUICK_FILTERS.map(([label, op]) => {
     const b = el('button', { type: 'button', class: 'chip' }, label);
     b.addEventListener('mousedown', (e) => { e.preventDefault(); go(`${input.value.trim()} ${op}`.trim()); });
     return b;
   })]);
+  // Subject (Paul, 2026-12-09): with words typed, searches for them in subjects only; with the box empty, it
+  // starts a subject search and waits for the words.
+  const SUBJECT_OP = /(^|\s)subject:/i;
+  const subjectChip = () => {
+    const b = el('button', { type: 'button', class: 'chip', title: 'Look only in subject lines' }, 'Subject');
+    b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const v = input.value.trim();
+      if (SUBJECT_OP.test(v)) return;
+      const place = (v.match(SEARCH_PLACE) || []).join(' ').trim(), words = v.replace(SEARCH_PLACE, ' ').trim();
+      if (words) { go(`subject:(${words}) ${place}`.trim()); return; }
+      input.value = `${place} subject:`.trim();
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new Event('input'));
+    });
+    return b;
+  };
   const recents = () => store.get('recentSearches', []);
   const emailRow = (t, q) => row('mail',
     el('span', { class: 'suggest-text' }, [el('span', { class: 'suggest-label' }, highlight(t.subject, q)),
       el('span', { class: 'suggest-sub' }, highlight(t.people, q))]),
     el('span', { class: 'suggest-meta' }, [t.attachments ? icon('clip') : null, dateLabel(t.date)]),
     () => { close(); leaveThen(() => openThread(t.id))(); });
-  const matches = (t, q) => [t.subject, t.people, t.snippet].some((x) => (x || '').toLowerCase().includes(q));
+  const matches = (t, q) => {
+    const subj = q.match(/(?:^|\s)subject:\(?([^)]*)\)?/);                        // a subject search: subjects only
+    if (subj) { const words = subj[1].split(/\s+/).filter(Boolean); return !!words.length && words.every((w) => (t.subject || '').toLowerCase().includes(w)); }
+    return [t.subject, t.people, t.snippet].some((x) => (x || '').toLowerCase().includes(q));
+  };
   const localEmails = (q) => [...state.threads.values(), ...cache.values()].filter((t) => matches(t, q))
     .sort((a, b) => b.date - a.date).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5);
 
@@ -8870,7 +8915,10 @@ function wireUi() {
   $('#btn-tasks').addEventListener('click', () => (tasks.open ? closeTasks() : leaveThen(openTasks)()));
   // The app switch's other half: StediNote (Google Keep). The extension brings its window forward;
   // on the web it opens Keep in a tab (Paul, 2026-12-02).
-  $('#btn-notes').addEventListener('click', leaveThen(() => {
+  $('#btn-notes').addEventListener('click', leaveThen(async () => {
+    // This page is left for Keep: an email being written whose "Save to drafts?" got Yes is saved first, or it
+    // was lost with the page (Paul, 2026-12-09: a new email with only a photo vanished).
+    await flushReplyDraft();
     if (window.stediGoNotes) { window.stediGoNotes(); return; }              // inside the StediSuite extension
     if (document.documentElement.dataset.stediSuite) {                        // the website, with StediSuite installed:
       sessionStorage.setItem('stediAway', '1');                               // StediNote in this same window, as in
