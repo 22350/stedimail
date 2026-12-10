@@ -18,4 +18,4 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TRIGGER }}
         run: |
           [ -n "$GH_TOKEN" ] || { echo "No RELEASE_TRIGGER secret: the hourly check will pick it up."; exit 0; }
-          gh workflow run fixed-notes.yml -R StediSuite/stedisuite && echo "Release job started."
+          gh workflow run fixed-notes.yml -R StediSuite/stedisuite --ref main && echo "Release job started."
