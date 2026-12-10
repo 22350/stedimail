@@ -1837,6 +1837,10 @@ function reportDetails() {
 function openReport() {
   // Feedback pressed while StediTask is showing is StediTask's feedback (Paul, 2026-12-06).
   const appName = document.body.classList.contains('tasks-on') ? 'StediTask' : 'StediMail';
+  // The page map (pagemap.js, Paul 2026-12-10): this screen's layout with every word of mail, names and labels
+  // replaced by x's, taken now, before this window opens over it. Lets the helper that fixes reports try its fix.
+  const pageMap = (window.stediPageMap ? stediPageMap({ app: appName, version: appVersion(), mode: 'own', sources: ['app.js', 'index.html'] }) : Promise.resolve(null))
+    .catch(() => null);
   const dlg = el('dialog', { class: 'report', 'aria-label': 'Feedback' });
   let kind = null;
   const close = () => { dlg.close(); dlg.remove(); };
@@ -1856,7 +1860,7 @@ function openReport() {
         : `What would you like ${appName} to do? (Tap the microphone to speak.)` });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
-      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n\n${details}`)]);
+      el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n\n${details}\n\nA map of this screen's layout: its buttons and boxes, with every word of your mail, names and labels replaced by x's. It helps us test a fix.`)]);
     // Where our answer goes (Paul, 2026-12-07): optional, filled in with the Gmail they're signed in with.
     // Empty = no answer. A problem gets steps to fix it or "we're working on it"; a request gets a thank-you.
     const replyTo = el('input', { type: 'email', value: state.me || '', autocomplete: 'email',
@@ -1928,6 +1932,7 @@ function openReport() {
           app: appName, subject, type: kind, reply_to: replyTo.value.trim(),
           text: `${said}\n\n---\n${details}\n`,
           attachments: shot ? [{ name: shot.name || 'screenshot.png', type: shot.type, data: await fileBase64(shot) }] : [],
+          page_map: await pageMap,
         };
         // A drop box that doesn't know StediTask yet takes it as StediMail, marked StediTask in the subject.
         await sendToDropBox(report).catch((e) => {
