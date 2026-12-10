@@ -1492,3 +1492,7 @@ dialog .settings-title::after { content: '\2007'; white-space: pre; }
 .compose-subject { position: relative; }
 .compose-subject input { width: 100%; padding-right: 3rem; }
 .compose-subject .dictate-small { top: 4px; bottom: 4px; right: 4px; width: auto; height: auto; aspect-ratio: 1; border-radius: 6px; }
+
+/* Select finished tasks to delete together */
+.card.task-card .task-pick, .column h2 .pick-all { width: 24px; height: 24px; flex: none; margin: 0 .5rem 0 0; cursor: pointer; accent-color: #3cbe5f; }
+.column h2 .pick-delete { flex: none; min-height: 0; height: 29px; padding: 0 .6rem; margin-right: .4rem; border-radius: 8px; border: 1px solid rgba(220, 60, 60, .7); background: rgba(220, 60, 60, .28); color: var(--text); cursor: pointer; }

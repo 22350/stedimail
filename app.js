@@ -7439,7 +7439,7 @@ function renderAllColumns(list) {
     const plus = col === order[0] ? addTaskButton('Add a task', () => openTaskDialog({ project: GENERAL, col }), 'plus') : null;
     const cards = el('div', { class: 'cards' }, here.map((t) => renderTask(t, isFinishedTask(t), projectColor(t.project, list))));
     const node = el('section', { class: 'column task-col all-col', 'data-col': col }, [
-      el('h2', {}, [el('span', { class: 'colname', title: col }, col), el('span', { class: 'count' }, String(here.length)), plus, sortBtn]),
+      el('h2', {}, [...(lasts.includes(col) ? finishedTools(here.filter(isFinishedTask)) : []), el('span', { class: 'colname', title: col }, col), el('span', { class: 'count' }, String(here.length)), plus, sortBtn]),
       cards,
     ]);
     node.append(...resizeHandles(node));
@@ -7740,6 +7740,36 @@ const TASK_SORTS = [
 ];
 const taskSortOf = (p, col) => TASK_SORTS.find((x) => x.key === p.sorts?.[col]) || TASK_SORTS[0];
 
+// Finished tasks can be ticked, one by one or all at once from the column header, and deleted together.
+// One Undo brings them all back. The ticks are forgotten when the task is gone.
+const pickedTasks = new Set();
+function finishedTools(items) {
+  const ids = items.map((t) => t.id);
+  for (const id of [...pickedTasks]) if (!findTask(id) || !isFinishedTask(findTask(id))) pickedTasks.delete(id);
+  const mine = ids.filter((id) => pickedTasks.has(id));
+  if (!ids.length) return [];
+  const all = el('input', { type: 'checkbox', class: 'pick-all', title: 'Select all finished tasks here', 'aria-label': 'Select all finished tasks in this column' });
+  all.checked = mine.length === ids.length;
+  all.indeterminate = mine.length > 0 && mine.length < ids.length;
+  all.addEventListener('click', (e) => e.stopPropagation());
+  all.addEventListener('change', () => { for (const id of ids) all.checked ? pickedTasks.add(id) : pickedTasks.delete(id); renderTasks(); });
+  const out = [all];
+  if (mine.length) {
+    const del = el('button', { type: 'button', class: 'pick-delete danger', title: 'Delete the selected tasks', 'aria-label': `Delete ${mine.length} selected tasks` }, `Delete ${mine.length}`);
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!await askConfirm(`Delete ${mine.length} finished task${mine.length > 1 ? 's' : ''}?`, 'Delete')) return;
+      const list = tasksData().items;
+      for (const id of mine) { const t = findTask(id); if (t) list.splice(list.indexOf(t), 1); pickedTasks.delete(id); }
+      saveTasks(`Deleted ${mine.length} finished task${mine.length > 1 ? 's' : ''}`);
+      if (tasks.open) renderTasks(); else render();
+      taskToast(`Deleted ${mine.length} finished task${mine.length > 1 ? 's' : ''}`);
+    });
+    out.push(del);
+  }
+  return out;
+}
+
 function renderTaskColumn(project, col, last) {
   const p = taskProject(project);
   const sort = taskSortOf(p, col);
@@ -7757,7 +7787,7 @@ function renderTaskColumn(project, col, last) {
   remove?.classList.add('boxed');
   (remove || sortBtn).classList.add('steady-aim-left');
   const plus = col === p.columns[0] ? addTaskButton(`Add a task to ${project}`, () => openTaskDialog({ project, col }), 'plus') : null;   // green + back (Paul, 2026-11-09)
-  const head = el('h2', {}, [el('span', { class: 'colname', title: col }, col), el('span', { class: 'count' }, String(items.length)), plus, sortBtn, remove]);
+  const head = el('h2', {}, [...(last ? finishedTools(items) : []), el('span', { class: 'colname', title: col }, col), el('span', { class: 'count' }, String(items.length)), plus, sortBtn, remove]);
   // No "+ Add task" at the bottom of To do any more; the green + in its header adds (Paul, 2026-11-17)
   const collapsed = (p.collapsed || []).includes(col);
   const node = el('section', { class: 'column task-col' + (last ? ' finished-col' : '') + (collapsed ? ' collapsed' : ''), 'data-col': col },
@@ -8000,6 +8030,13 @@ function renderTask(t, finished, tagColor = null) {
     title: t.collapsed ? 'Double-click to unfold' : 'Double-click to fold to one line',
     'data-task': t.id, draggable: 'true', 'aria-label': `Task: ${t.title}. Open to edit` }, taskCardParts(t, { finished, finish, tagColor }));
   wireTaskCard(card, t);
+  if (finished) {
+    const pick = el('input', { type: 'checkbox', class: 'task-pick', title: 'Select this task', 'aria-label': 'Select: ' + t.title });
+    pick.checked = pickedTasks.has(t.id);
+    pick.addEventListener('click', (e) => e.stopPropagation());
+    pick.addEventListener('change', () => { pick.checked ? pickedTasks.add(t.id) : pickedTasks.delete(t.id); renderTasks(); });
+    card.querySelector('.top')?.prepend(pick);
+  }
   card.addEventListener('dragstart', (e) => {
     e.dataTransfer.setData(TASK_DRAG, t.id);
     e.dataTransfer.effectAllowed = 'move';
