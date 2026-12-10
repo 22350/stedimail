@@ -1,0 +1,21 @@
+# A merged report fix starts the release job in StediSuite/stedisuite at once (Paul, 2026-12-09: no hourly wait):
+# "✅ Fixed" note on the report, then the next StediSuite version to the Chrome Web Store (fixed-notes.yml).
+# RELEASE_TRIGGER: fine-grained token "StediSuite release trigger", stedisuite repo only, Actions read/write.
+name: Start the StediSuite release
+
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  start:
+    if: github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'claude/report-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.RELEASE_TRIGGER }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "No RELEASE_TRIGGER secret: the hourly check will pick it up."; exit 0; }
+          gh workflow run fixed-notes.yml -R StediSuite/stedisuite && echo "Release job started."
