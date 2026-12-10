@@ -814,7 +814,8 @@ body.tasks-on #search-form, body.tasks-on #btn-refresh, body.tasks-on #col-picke
 .task-people { font-size: .85rem; color: var(--muted); margin-top: .2rem; }
 dialog.task-edit h2 { margin: 0 0 .8rem; font-size: 1.2rem; }
 /* The Outline: a small microphone in its corner, its links clickable under it (Paul, 2026-11-08) */
-dialog.task-edit .outline-wrap { position: relative; }
+dialog.task-edit .outline-wrap, dialog.report .outline-wrap { position: relative; }
+dialog.report .outline-wrap textarea { padding-right: 3.2rem; width: 100%; box-sizing: border-box; }
 dialog.task-edit .outline-wrap textarea { padding-right: 3.2rem; min-height: 5.2rem; }
 /* Round, like the big microphone in a reply (Paul, 2026-11-08) */
 .dictate-small { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center;

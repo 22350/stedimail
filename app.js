@@ -1852,8 +1852,8 @@ function openReport() {
   };
   const write = () => {
     const text = el('textarea', { rows: '6', 'aria-label': kind === 'issue' ? 'What went wrong' : 'What you would like',
-      placeholder: kind === 'issue' ? 'What happened, and what did you expect? (Voice typing works here.)'
-        : `What would you like ${appName} to do? (Voice typing works here.)` });
+      placeholder: kind === 'issue' ? 'What happened, and what did you expect? (Tap the microphone to speak.)'
+        : `What would you like ${appName} to do? (Tap the microphone to speak.)` });
     const details = reportDetails();
     const show = el('details', {}, [el('summary', {}, 'What else is sent (no emails, apart from any on your screenshot)'),
       el('pre', {}, `Sent to: StediSuite's report box (not from your own Gmail)\n\n${details}`)]);
@@ -1941,7 +1941,7 @@ function openReport() {
         toast('Could not send: ' + e.message);
       }
     });
-    dlg.replaceChildren(el('h2', {}, kind === 'issue' ? 'Something’s wrong' : 'I have a request'), text, shotBox, picker, replyRow, show,
+    dlg.replaceChildren(el('h2', {}, kind === 'issue' ? 'Something’s wrong' : 'I have a request'), el('div', { class: 'outline-wrap' }, [text, textDictation(text)]), shotBox, picker, replyRow, show,
       el('div', { class: 'ask-buttons' }, [back, send]));
     text.focus();
   };
