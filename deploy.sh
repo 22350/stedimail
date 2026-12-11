@@ -9,7 +9,7 @@ v=$(date +%Y%m%d%H%M%S)
 sed -i -E "s/(app\.js|pagemap\.js|style\.css|theme\.js)(\?v=[0-9]+)?\"/\1?v=$v\"/g" index.html
 node --check app.js
 git add -A
-git -c user.name="22350" -c user.email="poberman66@gmail.com" commit -q -m "${1:-Update}
+git -c user.name="StediSuite" -c user.email="stedisuite@gmail.com" commit -q -m "${1:-Update}
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || true
 git pull -q --no-rebase origin next
