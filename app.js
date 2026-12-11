@@ -5047,16 +5047,16 @@ function setReaderPop(on) {
     document.body.append(back);
   } else if (!on) back?.remove();
   document.querySelectorAll('#reader iframe.body').forEach((f) => f.__fit?.());   // the message refits its new width
+  document.querySelectorAll('.reader-widen').forEach((x) => x.replaceWith(widenButton()));   // FULL ↔ NARROW
 }
 
+// FULL pops the email up big in the middle, as a double-click in the message does; NARROW puts it back on
+// the side (Paul, 2026-12-11; it used to widen the side panel, which dragging its edge still does).
 function widenButton() {
-  const wide = readerWide();
-  const b = iconButton(wide ? 'Make narrower' : 'Make wider', wide ? 'narrow' : 'widen', () => {
-    if (readerWide()) setReaderWidth(store.get('readerWidthBefore', null));
-    else { store.set('readerWidthBefore', settings.readerWidth); setReaderWidth(readerMax()); }
-  });
+  const pop = document.body.classList.contains('reader-pop');
+  const b = iconButton(pop ? 'Back to the side' : 'Full size', pop ? 'narrow' : 'widen', () => setReaderPop(!pop));
   b.classList.add('reader-widen');
-  b.append(el('span', { class: 'widen-word esc-hint' }, wide ? 'NARROW' : 'FULL'));   // under the arrow, like ESC under the X
+  b.append(el('span', { class: 'widen-word esc-hint' }, pop ? 'NARROW' : 'FULL'));   // under the arrow, like ESC under the X
   return b;
 }
 

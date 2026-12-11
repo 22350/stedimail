@@ -1513,4 +1513,3 @@ body.reader-pop .reader {
 }
 #reader-pop-back { position: fixed; inset: 0; z-index: 59; background: rgba(0, 0, 0, .55); }
 body.reader-pop #reader-resize { display: none; }
-body.reader-pop .reader-widen { display: none !important; }   /* the side panel's widen means nothing here */
