@@ -1318,7 +1318,7 @@ async function runBulk(action, arg) {
     const k = fullySelectedColumn();
     return k !== undefined && !(k < 0 ? state.search?.more : state.more[k]) ? k : undefined;
   })();
-  if (action === 'trash' && !all && !await askConfirm(`Move ${state.selected.size === 1 ? 'this conversation' : state.selected.size.toLocaleString() + ' conversations'} to Trash?`, 'Move to Trash', { near: { x: pointer.x, y: pointer.y } })) return;
+  // Moving to Trash never asks; only deleting forever does (Paul, 2026-12-11). Undo brings it back.
   try {
     const change = await bulkChange(action, arg);
     let count;
@@ -1326,7 +1326,7 @@ async function runBulk(action, arg) {
     if (all) {
       const t = all.total;
       const howMany = t ? `${t.exact ? '' : 'about '}${t.n.toLocaleString()}` : 'all';
-      if (!await askConfirm(`${change.verb}: ${howMany} conversations in ${all.scope.name}. Continue?`, change.verb)) return;
+      if (action !== 'trash' && !await askConfirm(`${change.verb}: ${howMany} conversations in ${all.scope.name}. Continue?`, change.verb)) return;
       const ids = await listAllMessageIds(all.scope);
       await batchModify(ids, change.add, change.remove);
       count = t ? t.n : ids.length;
@@ -2426,11 +2426,10 @@ function forSelection(id, action, one) {
   else one();
 }
 
-// The trash buttons ask first (Paul, 2026-11-08). The Delete key already asks by needing a second press.
+// The trash buttons move to Trash at once, with Undo (Paul, 2026-12-11: only deleting forever asks).
+// Already in Trash, trashThread deletes forever, which asks its own question.
 async function confirmTrash(id) {
-  const t = state.threads.get(id);
-  if (t?.labels.has('TRASH')) return trashThread(id);   // delete forever asks its own question
-  if (await askConfirm(`Move “${t?.subject || 'this email'}” to Trash?`, 'Move to Trash', { near: { x: pointer.x, y: pointer.y } })) trashThread(id);   // just below the pointer (Paul, 2026-11-12)
+  return trashThread(id);
 }
 
 async function trashThread(id, said = 'Moved to Trash') {
@@ -8359,7 +8358,7 @@ function deleteTask(id, quiet = false) {
 // A task and its StediNote to-do list (Paul, 2026-12-10): deleting one asks about the other. Extension only.
 function offerDeleteList(t) {
   if (!t?.list || !window.stediDeleteList) return;
-  askConfirm(`Also delete the to-do list “${t.list}” in StediNote?`, 'Delete the list', { cancelLabel: 'Keep the list' })
+  askConfirm(`Also delete the to-do list “${t.list}” in StediNote?`, 'Delete the list', { cancelLabel: 'Keep the list', danger: false })   // only to Keep's Trash: a plain question, no warning (Paul, 2026-12-11)
     .then((yes) => { if (yes) window.stediDeleteList(t.list); });
 }
 // StediNote's list was deleted and you said to delete its task too: no second question.
