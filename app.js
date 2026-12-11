@@ -1319,6 +1319,11 @@ async function runBulk(action, arg) {
     return k !== undefined && !(k < 0 ? state.search?.more : state.more[k]) ? k : undefined;
   })();
   // Moving to Trash never asks; only deleting forever does (Paul, 2026-12-11). Undo brings it back.
+  // The email open in the reader is among those going to Trash: it closes too, as one deleted alone does
+  // (Paul, 2026-12-11: select all in Purchases, delete, and the open email stayed up). Known now, before
+  // the board is read again.
+  const closesOpen = action === 'trash' && state.openId != null
+    && (all ? columnThreadIds(all.key).includes(state.openId) : state.selected.has(state.openId));
   try {
     const change = await bulkChange(action, arg);
     let count;
@@ -1347,6 +1352,7 @@ async function runBulk(action, arg) {
     }
     clearSelection();
     setStatus('');
+    if (closesOpen && state.openId != null) closeReader();
     await refreshAfterBulk();
     toast(`${change.verb}: ${count.toLocaleString()} conversation${count === 1 ? '' : 's'}`, {
       label: 'Undo',
@@ -1386,6 +1392,7 @@ async function bulkDeleteForever(all) {
   const t = all.total;
   const howMany = t ? `${t.exact ? '' : 'about '}${t.n.toLocaleString()}` : 'all';
   if (!await askConfirm(`Delete ${howMany} conversations in ${all.scope.name} forever? This can't be undone.`, 'Delete forever')) return;
+  const closesOpen = state.openId != null && columnThreadIds(all.key).includes(state.openId);   // as in runBulk
   try {
     const ids = await listAllMessageIds(all.scope);
     for (let i = 0; i < ids.length; i += 1000) {
@@ -1394,6 +1401,7 @@ async function bulkDeleteForever(all) {
     }
     clearSelection();
     setStatus('');
+    if (closesOpen && state.openId != null) closeReader();
     await refreshAfterBulk();
     closeEmptiedFolder();
     toast(`Deleted forever: ${ids.length.toLocaleString()} messages`);
