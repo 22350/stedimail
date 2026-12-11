@@ -12,8 +12,8 @@ git add -A
 git -c user.name="StediSuite" -c user.email="stedisuite@gmail.com" commit -q -m "${1:-Update}
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || true
-git pull -q --no-rebase origin next
-git push -q origin next
+# The commit hook also pushes next, in the background; if both push at once one is refused, so retry.
+for i in 1 2 3 4 5; do git pull -q --no-rebase origin next && git push -q origin next && break; sleep 3; done
 git fetch -q origin main
 git merge-base --is-ancestor origin/main next || git merge -q --no-edit origin/main   # a fix merged straight into main
 git push -q origin next:main
