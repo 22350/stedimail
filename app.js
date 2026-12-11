@@ -4278,6 +4278,12 @@ function setupCopyFloat() {
       btn.style.top = Math.max(4, e.clientY - btn.offsetHeight - 8) + 'px';
     }
   });
+  // The pointer going into an email's body (its own page, whose moves this page never sees) or out of the
+  // window, or anything scrolling: hide it too, or it stays floating over the message (Paul, 2026-12-11).
+  const hideSoon = () => { if (!btn.hidden && !hideTimer) hideTimer = setTimeout(() => { btn.hidden = true; hideTimer = null; }, 300); };
+  document.addEventListener('mouseout', (e) => { if (!e.relatedTarget || e.relatedTarget.tagName === 'IFRAME') hideSoon(); });
+  document.addEventListener('scroll', () => { clearTimeout(hideTimer); hideTimer = null; btn.hidden = true; }, true);
+  window.addEventListener('blur', hideSoon);
 }
 
 function renderMessage(m, expanded) {
