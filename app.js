@@ -6642,6 +6642,9 @@ function openSettings() {
   $('#set-client').value = settings.clientId;
   $('#set-steditask').checked = store.get('stediTaskLink', false);
   $('#set-gtasks').checked = gtasksOn();
+  // Gmail → StediSuite (Paul, 2026-12-11): the extension's own choice, kept where its background reads it.
+  $('#set-gmail-field').hidden = !window.stediGmailChoice;
+  window.stediGmailChoice?.get().then((on) => { $('#set-gmail').checked = on; });
   $('#set-error').textContent = '';
   $('#settings').showModal();
 }
@@ -9046,6 +9049,7 @@ function wireUi() {
     setupChanged();
     document.documentElement.classList.toggle('light', $('#set-theme').value === 'light');
     store.set('stediTaskLink', $('#set-steditask').checked);
+    window.stediGmailChoice?.set($('#set-gmail').checked);
     const gWas = gtasksOn();
     store.set('gtasksLink', $('#set-gtasks').checked);
     if ($('#set-gtasks').checked && !gWas) {   // from this click, so Google's window may open to ask
