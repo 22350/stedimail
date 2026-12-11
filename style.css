@@ -1497,6 +1497,10 @@ dialog .settings-title::after { content: '\2007'; white-space: pre; }
 .compose-subject { position: relative; }
 .compose-subject input { width: 100%; padding-right: 3rem; }
 .compose-subject .dictate-small { top: 4px; bottom: 4px; right: 4px; width: auto; height: auto; aspect-ratio: 1; border-radius: 6px; }
+/* The task's name box: the same small square mic at its right (Paul, 2026-12-11). */
+.task-title-box { position: relative; flex: 1; min-width: 0; display: flex; }
+.task-title-box input { flex: 1; min-width: 0; width: 100%; padding-right: 3rem; }
+.task-title-box .dictate-small { top: 4px; bottom: 4px; right: 4px; width: auto; height: auto; aspect-ratio: 1; border-radius: 6px; }
 
 /* Select finished tasks to delete together */
 .card.task-card .task-pick, .column h2 .pick-all { width: 18px; height: 18px; flex: none; margin: 0 .5rem 0 0; cursor: pointer; accent-color: #3cbe5f; }

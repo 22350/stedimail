@@ -8155,6 +8155,8 @@ function openTaskDialog(opts = {}) {
   const editing = opts.id ? findTask(opts.id) : null;
   const t = editing || { title: opts.title || '', notes: opts.notes || '', people: [], due: '', dueTime: '', alarm: null, start: '' };   // title, notes: from an email (Add to Tasks)
   const title = el('input', { value: t.title, 'aria-label': 'What is the task?', placeholder: 'What is the task?' });
+  // A small square mic inside the name box, right side, as on an email's Subject (Paul, 2026-12-11).
+  const titleBox = el('div', { class: 'task-title-box' }, [title, textDictation(title)]);
   const notes = el('textarea', { rows: '3', placeholder: 'Outline: what needs doing', 'aria-label': 'Outline' });
   notes.value = t.notes || '';
   // The outline's links, clickable under the box (a text box can't hold live links) (Paul, 2026-11-08).
@@ -8202,8 +8204,8 @@ function openTaskDialog(opts = {}) {
     el('h2', {}, editing ? 'Task' : 'New task'),
     // A task with a StediNote to-do list: Open To-Do's right of its name (Paul, 2026-12-11). Extension only.
     editing?.list && window.stediOpenList
-      ? el('div', { class: 'field' }, [el('span', {}, 'What is the task?'), el('div', { class: 'title-row' }, [title, openList])])
-      : el('label', {}, ['What is the task?', title]),
+      ? el('div', { class: 'field' }, [el('span', {}, 'What is the task?'), el('div', { class: 'title-row' }, [titleBox, openList])])
+      : el('label', {}, ['What is the task?', titleBox]),
     // From a StediNote list: the project right away, so it's chosen, not taken as General (Paul, 2026-12-10)
     project && opts.fromList ? el('label', {}, ['Project', project]) : null,
     el('div', { class: 'field' }, [el('span', {}, 'Outline'), el('div', { class: 'outline-wrap' }, [notes, textDictation(notes)]), outlineLinks]),
