@@ -1505,3 +1505,12 @@ dialog .settings-title::after { content: '\2007'; white-space: pre; }
 /* Select finished tasks to delete together */
 .card.task-card .task-pick, .column h2 .pick-all { width: 18px; height: 18px; flex: none; margin: 0 .5rem 0 0; cursor: pointer; accent-color: #3cbe5f; }
 .column h2 .pick-delete { flex: none; min-height: 0; height: 29px; padding: 0 .6rem; margin-right: .4rem; border-radius: 8px; border: 1px solid rgba(220, 60, 60, .7); background: rgba(220, 60, 60, .28); color: var(--text); cursor: pointer; }
+
+/* The open email popped up in the middle of the window by a double-click in the message (Paul, 2026-12-11). */
+body.reader-pop .reader {
+  top: 4vh; bottom: 4vh; left: 50%; right: auto; width: min(1100px, 92vw); transform: translateX(-50%);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); z-index: 60;
+}
+#reader-pop-back { position: fixed; inset: 0; z-index: 59; background: rgba(0, 0, 0, .55); }
+body.reader-pop #reader-resize { display: none; }
+body.reader-pop .reader-widen { display: none !important; }   /* the side panel's widen means nothing here */

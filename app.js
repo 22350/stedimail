@@ -4029,6 +4029,13 @@ function bodyFrame(m) {
     done.add(doc);
     // Keys pressed inside the email body don't reach the app; pass Esc on so it still closes the email.
     doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') onKey({ key: 'Escape', target: frame }); });
+    // Double-click in the message: it pops up big in the middle of the window, and back (Paul, 2026-12-11).
+    // Not on a link or a picture someone might mean to open; the word a double-click selects is let go.
+    doc.addEventListener('dblclick', (e) => {
+      if (e.target.closest?.('a, button, input, textarea, select')) return;
+      doc.getSelection()?.removeAllRanges();
+      setReaderPop(!document.body.classList.contains('reader-pop'));
+    });
     // Hovering any email address in the message (an email link, or an address typed as plain text)
     // shows a Copy button next to it.
     const btn = doc.createElement('button');
@@ -5027,6 +5034,19 @@ function setReaderWidth(w) {
   store.set('readerWidth', w);
   applyReaderWidth(w);
   document.querySelectorAll('.reader-widen').forEach((b) => b.replaceWith(widenButton()));
+}
+
+// The open email as a big popup in the middle of the window, the board dimmed behind it (Paul, 2026-12-11).
+// Double-click in the message again, Esc, or a click on the dimmed board puts it back on the side.
+function setReaderPop(on) {
+  document.body.classList.toggle('reader-pop', !!on);
+  let back = $('#reader-pop-back');
+  if (on && !back) {
+    back = el('div', { id: 'reader-pop-back', 'aria-hidden': 'true' });
+    back.addEventListener('click', () => setReaderPop(false));
+    document.body.append(back);
+  } else if (!on) back?.remove();
+  document.querySelectorAll('#reader iframe.body').forEach((f) => f.__fit?.());   // the message refits its new width
 }
 
 function widenButton() {
@@ -6581,6 +6601,7 @@ function openCompose(draft = null) {
 }
 
 function closeReader() {
+  setReaderPop(false);
   flushReplyDraft();
   const id = state.openId;
   state.openId = null;
@@ -8776,6 +8797,7 @@ function onKey(e) {
   if (e.key === 'Escape' && state.armedDelete) { disarmDelete(); return; }
   if (e.key === 'Escape' && $('#color-pop')) { closeColorPicker(); return; }
   if (e.key === 'Escape' && $('#menu')) { closeMenu(); return; }
+  if (e.key === 'Escape' && document.body.classList.contains('reader-pop')) { e.preventDefault?.(); setReaderPop(false); return; }   // back to the side first
   if (e.key === 'Escape' && !$('#reader').hidden) {
     // Asks first while writing. The question opens once Esc is let go: opened during the press, Chrome gave
     // that same Esc to the question and shut it at once (Paul, 2026-11-19: "Esc doesn't work anymore").
