@@ -8189,9 +8189,18 @@ function openTaskDialog(opts = {}) {
   let boardOnly = false;
   saveBoard?.addEventListener('click', () => { boardOnly = true; save.click(); boardOnly = false; });
   const msg = el('p', { class: 'error', role: 'alert' });
+  // Changes made here are saved first, then StediNote opens the list (it leaves this page).
+  const openList = editing?.list && window.stediOpenList ? el('button', { type: 'button', class: 'open-linked' }, "Open To-Do's") : null;
+  openList?.addEventListener('click', () => {
+    if (snapshot() !== opened) { save.click(); if (dlg.isConnected) return; } else finish();   // still open: something to fix first
+    window.stediOpenList(editing.list);
+  });
   const dlg = el('dialog', { class: 'ask task-edit', 'aria-label': editing ? 'Edit task' : 'New task' }, [
     el('h2', {}, editing ? 'Task' : 'New task'),
-    el('label', {}, ['What is the task?', title]),
+    // A task with a StediNote to-do list: Open To-Do's right of its name (Paul, 2026-12-11). Extension only.
+    editing?.list && window.stediOpenList
+      ? el('div', { class: 'field' }, [el('span', {}, 'What is the task?'), el('div', { class: 'title-row' }, [title, openList])])
+      : el('label', {}, ['What is the task?', title]),
     // From a StediNote list: the project right away, so it's chosen, not taken as General (Paul, 2026-12-10)
     project && opts.fromList ? el('label', {}, ['Project', project]) : null,
     el('div', { class: 'field' }, [el('span', {}, 'Outline'), el('div', { class: 'outline-wrap' }, [notes, textDictation(notes)]), outlineLinks]),
@@ -8361,6 +8370,16 @@ function offerDeleteList(t) {
   askConfirm(`Also delete the to-do list “${t.list}” in StediNote?`, 'Delete the list', { cancelLabel: 'Keep the list', danger: false })   // only to Keep's Trash: a plain question, no warning (Paul, 2026-12-11)
     .then((yes) => { if (yes) window.stediDeleteList(t.list); });
 }
+// StediNote's Open Task (Paul, 2026-12-11): the task that goes with this list, opened. False until the
+// tasks are there, so the extension tries again; 'none' when no task has it.
+window.stediOpenLinkedTask = (title) => {
+  if (!tasks.data && !store.get('tasks', null)) return false;
+  const items = tasksData().items;
+  const t = items.find((x) => x.list === title) || items.find((x) => x.title === title);
+  if (!t) { if (!tasks.synced) return false; taskToast(`No task goes with “${title}”`); return 'none'; }
+  editTask(t.id);
+  return true;
+};
 // StediNote's list was deleted and you said to delete its task too: no second question.
 window.stediDeleteLinkedTask = (title) => {
   // Only with Google's copy read, or a deleted task could come back with the next sync.

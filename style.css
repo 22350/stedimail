@@ -949,6 +949,10 @@ dialog.task-edit label, dialog.task-edit .field { display: flex; flex-direction:
 dialog.task-edit textarea { resize: vertical; }
 dialog.task-edit .color-row { display: flex; gap: .6rem; }
 dialog.task-edit .color-row input { flex: 1; }
+/* Open To-Do's right of the task's name (Paul, 2026-12-11) */
+dialog.task-edit .title-row { display: flex; gap: .6rem; align-items: stretch; }
+dialog.task-edit .title-row input { flex: 1; min-width: 0; }
+dialog.task-edit .open-linked { white-space: nowrap; padding: 0 14px; font-weight: 600; }
 dialog.task-edit .spacer { flex: 1; }
 .task-col h2 { min-height: max(44px, calc(2lh + .2rem)); }
 /* Phones: one task column per screen, swipe sideways for the next */
