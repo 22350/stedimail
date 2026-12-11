@@ -10,7 +10,12 @@
 //    headings) and never inside Keep's user content (.notranslate, editable areas).
 // Pictures, scripts, frames and videos are left out. Shared file: the website loads it, build.sh copies it
 // into the extension for StediMail/StediTask and for StediNote.
+// OFF SWITCH (Paul, 2026-12-11: page maps are on hold, but releases stay automatic). While PAGE_MAPS is
+// false this file defines nothing, so no report window sends a page map (both callers check that
+// window.stediPageMap exists). Turn page maps on by setting it to true; nothing else needs changing.
+const PAGE_MAPS = false;
 (function () {
+  if (!PAGE_MAPS) return;
   const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
   const DROP = new Set(['script', 'noscript', 'template', 'object', 'embed', 'base']);
   const BOXED = new Set(['iframe', 'video', 'audio', 'canvas']);           // kept as an empty box of the same size
